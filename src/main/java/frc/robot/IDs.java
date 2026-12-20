@@ -23,6 +23,8 @@ public class IDs {
 
 		public static final Phoenix6DeviceID SWERVE_BACK_RIGHT_DRIVE = new Phoenix6DeviceID(7, BusChain.ROBORIO);
 
+		public static final Phoenix6DeviceID PIVOT = new Phoenix6DeviceID(30, BusChain.ROBORIO);
+
 	}
 
 	public static class CANCoderIDs {

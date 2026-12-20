@@ -122,8 +122,8 @@ public class Arm extends GBSubsystem {
 		motor.applyRequest(positionRequest.withSetPoint(targetPosition));
 	}
 
-	public void setPosition(Angle2d targetPosition) {
-		motor.resetPosition(targetPosition);
+	public void setPosition(Angle2d position) {
+		motor.resetPosition(position);
 	}
 
 	public void setPower(double power) {
