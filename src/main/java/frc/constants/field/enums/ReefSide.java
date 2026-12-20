@@ -1,7 +1,5 @@
 package frc.constants.field.enums;
 
-import frc.utils.pose.Side;
-
 public enum ReefSide {
 
 	A(0, Side.MIDDLE, false),
