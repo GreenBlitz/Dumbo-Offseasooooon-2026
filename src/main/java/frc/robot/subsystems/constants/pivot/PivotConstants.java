@@ -1,11 +1,9 @@
 package frc.robot.subsystems.constants.pivot;
 
-import com.ctre.phoenix6.SignalLogger;
 import com.ctre.phoenix6.configs.FeedbackConfigs;
 import com.ctre.phoenix6.configs.Slot0Configs;
 import com.ctre.phoenix6.signals.GravityTypeValue;
 import com.ctre.phoenix6.signals.StaticFeedforwardSignValue;
-import edu.wpi.first.units.Units;
 import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine;
 import frc.robot.IDs;
 import frc.robot.RobotConstants;
@@ -28,17 +26,15 @@ public class PivotConstants {
 		FEEDBACK_CONFIG.RotorToSensorRatio = 1;
 		FEEDBACK_CONFIG.SensorToMechanismRatio = 1;
 
-		REAL_SLOT.kP = 600;
+		REAL_SLOT.kP = 0;
 		REAL_SLOT.kI = 0;
 		REAL_SLOT.kD = 0;
-		REAL_SLOT.kS = 0.3;
+		REAL_SLOT.kS = 0;
 		REAL_SLOT.kG = 0;
-		REAL_SLOT.kV = 0;
-		REAL_SLOT.kA = 0;
 		REAL_SLOT.GravityType = GravityTypeValue.Arm_Cosine;
 		REAL_SLOT.StaticFeedforwardSign = StaticFeedforwardSignValue.UseClosedLoopSign;
 
-		SIMULATION_SLOT.kP = 150;
+		SIMULATION_SLOT.kP = 1;
 		SIMULATION_SLOT.kI = 0;
 		SIMULATION_SLOT.kD = 0;
 		SIMULATION_SLOT.kG = 0;
@@ -46,12 +42,7 @@ public class PivotConstants {
 		SIMULATION_SLOT.GravityType = GravityTypeValue.Arm_Cosine;
 	}
 
-	public static SysIdRoutine.Config SYS_ID_CONFIG_ROUTINE = new SysIdRoutine.Config(
-		Units.Volt.of(1).per(Units.Second),
-		Units.Volt.of(7),
-		null,
-		state -> SignalLogger.writeString(LOG_PATH + "/state", state.toString())
-	);
+	public static SysIdRoutine.Config SYS_ID_CONFIG_ROUTINE = new SysIdRoutine.Config();
 
 	public static double ARBITRARY_FEEDFORWARD = 0;
 	public static double CURRENT_LIMIT = 40;

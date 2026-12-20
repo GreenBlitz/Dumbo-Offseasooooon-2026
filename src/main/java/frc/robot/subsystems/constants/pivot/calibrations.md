@@ -25,9 +25,4 @@ Pivot
 - [ ] kD
 - [ ] kS
 - [ ] kG
-- [ ] kV
 - [ ] Arbitrary feedforward
-
-##### (SysId)
-- [ ] Ramp up rate
-- [ ] Step voltage rate
