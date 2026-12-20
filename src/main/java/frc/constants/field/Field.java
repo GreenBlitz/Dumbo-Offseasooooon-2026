@@ -1,10 +1,6 @@
 package frc.constants.field;
 
-import edu.wpi.first.math.geometry.Pose2d;
-import edu.wpi.first.math.geometry.Pose3d;
-import edu.wpi.first.math.geometry.Rotation3d;
-import edu.wpi.first.math.geometry.Translation2d;
-import edu.wpi.first.math.geometry.Translation3d;
+import edu.wpi.first.math.geometry.*;
 import edu.wpi.first.wpilibj.DriverStation;
 import frc.constants.MathConstants;
 import frc.constants.field.enums.Branch;
@@ -192,8 +188,12 @@ public class Field {
 		return isFieldConventionAlliance() ? translation : FieldMath.mirror(translation, true, true);
 	}
 
-	public static Angle2d getAllianceRelative(Angle2d rotation) {
+	public static Rotation2d getAllianceRelative(Rotation2d rotation) {
 		return isFieldConventionAlliance() ? rotation : FieldMath.transformAngle(rotation, AngleTransform.INVERT);
+	}
+
+	public static Angle2d getAllianceRelative(Angle2d angle) {
+		return isFieldConventionAlliance() ? angle : FieldMath.transformAngle(angle, AngleTransform.INVERT);
 	}
 
 	public static Pose3d getAllianceRelative(Pose3d pose) {
