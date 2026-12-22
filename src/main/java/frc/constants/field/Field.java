@@ -106,8 +106,8 @@ public class Field {
 
 	public static Rotation3d getAllianceRelative(Rotation3d rotation) {
 		return isFieldConventionAlliance()
-				? rotation
-				: FieldMath.transformAngle(rotation, AngleTransform.KEEP, AngleTransform.KEEP, AngleTransform.INVERT);
+			? rotation
+			: FieldMath.transformAngle(rotation, AngleTransform.KEEP, AngleTransform.KEEP, AngleTransform.INVERT);
 	}
 
 }
