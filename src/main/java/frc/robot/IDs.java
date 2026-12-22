@@ -25,6 +25,10 @@ public class IDs {
 
 		public static final Phoenix6DeviceID PIVOT = new Phoenix6DeviceID(30, BusChain.ROBORIO);
 
+		public static final Phoenix6DeviceID ARM = new Phoenix6DeviceID(23, BusChain.ROBORIO);
+		public static final Phoenix6DeviceID ARM_CANCODER = new Phoenix6DeviceID(24, BusChain.ROBORIO);
+
+
 	}
 
 	public static class CANCoderIDs {
