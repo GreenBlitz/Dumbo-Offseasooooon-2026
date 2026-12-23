@@ -112,7 +112,7 @@ public class Module {
 		steer.updateSimulation();
 		drive.updateSimulation();
 
-		encoder.updateInputs(encoder.getPositionSignal());
+		encoder.update();
 		steer.updateInputs(steerSignals.position(), steerSignals.velocity(), steerSignals.current(), steerSignals.voltage());
 		drive.updateInputs(driveSignals.position(), driveSignals.velocity(), driveSignals.current(), driveSignals.voltage());
 

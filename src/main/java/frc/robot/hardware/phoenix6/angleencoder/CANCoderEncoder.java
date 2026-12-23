@@ -32,6 +32,11 @@ public class CANCoderEncoder extends Phoenix6Device implements IAngleEncoder {
 	}
 
 	@Override
+	public Phoenix6AngleSignal getPositionSignal() {
+		return position;
+	}
+
+	@Override
 	public CANcoder getDevice() {
 		return encoder;
 	}
@@ -39,10 +44,6 @@ public class CANCoderEncoder extends Phoenix6Device implements IAngleEncoder {
 	@Override
 	public void update() {
 		this.updateInputs(position);
-	}
-
-	public Phoenix6AngleSignal getPositionSignal() {
-		return position;
 	}
 
 }

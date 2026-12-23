@@ -46,8 +46,6 @@ public class ArmConstants {
 		SIMULATION_SLOT.GravityType = GravityTypeValue.Arm_Cosine;
 	}
 
-	public static SysIdRoutine.Config SYS_ID_CONFIG_ROUTINE = new SysIdRoutine.Config();
-
 	public static double ARBITRARY_FEEDFORWARD = 0;
 	public static double CURRENT_LIMIT = 40;
 	public static double SIGNAL_FREQUENCY = RobotConstants.DEFAULT_SIGNALS_FREQUENCY_HERTZ;
@@ -78,7 +76,6 @@ public class ArmConstants {
 		return new TalonFXArmBuilder().withSupplyCurrentLimit(CURRENT_LIMIT)
 			.withStatorCurrentLimit(CURRENT_LIMIT)
 			.withInverted(IS_INVERTED)
-			.withSysIdRoutineConfig(SYS_ID_CONFIG_ROUTINE)
 			.withFeedbackConfigs(FEEDBACK_CONFIG.withFusedCANcoder(armCanCoder.getDevice()))
 			.withSlotsConfig(REAL_SLOT, SIMULATION_SLOT)
 			.withSignalsFrequency(SIGNAL_FREQUENCY)
