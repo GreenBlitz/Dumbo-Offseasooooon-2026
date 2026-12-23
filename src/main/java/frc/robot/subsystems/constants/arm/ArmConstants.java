@@ -86,11 +86,21 @@ public class ArmConstants {
 			.withForwardSoftwareLimit(FORWARD_SOFTWARE_LIMIT)
 			.withReverseSoftwareLimit(REVERSE_SOFTWARE_LIMIT)
 			.withSimulationConstants(SIMULATION_CONSTANTS)
-			.buildDynamicMotionMagicArm(LOG_PATH, IDs.TalonFXIDs.ARM, MAX_VELOCITY_ANGLES_PER_SECOND, MAX_ACCELERATION_ANGLES_PER_SECOND_SQUARED);
+			.buildDynamicMotionMagicArm(
+				LOG_PATH,
+				IDs.TalonFXIDs.ARM,
+				MAX_VELOCITY_ANGLES_PER_SECOND,
+				MAX_ACCELERATION_ANGLES_PER_SECOND_SQUARED
+			);
 	}
 
-	public static CANCoderEncoder createArmCanCoder(){
-		return new CANCoderEncoder(CANCODER_LOG_PATH,new CANcoder(IDs.CANCoderIDs.ARM_CANCODER.id(),IDs.CANCoderIDs.ARM_CANCODER.busChain().getCANBus()),SIGNAL_FREQUENCY,IDs.CANCoderIDs.ARM_CANCODER.busChain());
+	public static CANCoderEncoder createArmCanCoder() {
+		return new CANCoderEncoder(
+			CANCODER_LOG_PATH,
+			new CANcoder(IDs.CANCoderIDs.ARM_CANCODER.id(), IDs.CANCoderIDs.ARM_CANCODER.busChain().getCANBus()),
+			SIGNAL_FREQUENCY,
+			IDs.CANCoderIDs.ARM_CANCODER.busChain()
+		);
 	}
 
 }

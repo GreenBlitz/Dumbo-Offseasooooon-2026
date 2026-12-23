@@ -1,8 +1,5 @@
 package frc.robot.hardware.empties;
 
-import com.ctre.phoenix6.StatusSignal;
-import frc.robot.hardware.interfaces.InputSignal;
-import frc.robot.hardware.phoenix6.signal.Phoenix6AngleSignal;
 import frc.robot.hardware.signal.AngleSignal;
 import frc.robot.hardware.signal.supplied.SuppliedAngleSignal;
 import frc.utils.AngleUnit;
@@ -25,7 +22,7 @@ public class EmptyAngleEncoder extends EmptyDevice implements IAngleEncoder {
 
 	@Override
 	public AngleSignal getPositionSignal() {
-		return new SuppliedAngleSignal("yaw",() -> 0.0,AngleUnit.ROTATIONS);
+		return new SuppliedAngleSignal("yaw", () -> 0.0, AngleUnit.ROTATIONS);
 	}
 
 	@Override

@@ -3,11 +3,8 @@ package frc.robot.subsystems.swerve.factories.modules.encoder;
 import frc.robot.IDs;
 import frc.robot.Robot;
 import frc.robot.hardware.interfaces.IAngleEncoder;
-import frc.robot.hardware.phoenix6.angleencoder.CANCoderEncoder;
-import frc.robot.hardware.signal.AngleSignal;
 import frc.robot.subsystems.swerve.module.ModuleConstants;
 import frc.robot.subsystems.swerve.module.ModuleUtil;
-import frc.robot.subsystems.swerve.module.records.EncoderSignals;
 
 public class EncoderFactory {
 

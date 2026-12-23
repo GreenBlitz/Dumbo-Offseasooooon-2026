@@ -1,6 +1,5 @@
 package frc.robot.hardware.interfaces;
 
-import frc.robot.hardware.phoenix6.signal.Phoenix6AngleSignal;
 import frc.robot.hardware.signal.AngleSignal;
 import frc.utils.angle2d.Angle2d;
 
