@@ -40,6 +40,8 @@ public class ArmConstants {
 		REAL_SLOT.kD = 0;
 		REAL_SLOT.kS = 0;
 		REAL_SLOT.kG = 0;
+		REAL_SLOT.kA = 0;
+		REAL_SLOT.kV = 0;
 		REAL_SLOT.GravityType = GravityTypeValue.Arm_Cosine;
 		REAL_SLOT.StaticFeedforwardSign = StaticFeedforwardSignValue.UseClosedLoopSign;
 
@@ -70,7 +72,6 @@ public class ArmConstants {
 
 	public static final Angle2d MAX_VELOCITY_ANGLES_PER_SECOND = Angle2d.fromDegrees(50);
 	public static final Angle2d MAX_ACCELERATION_ANGLES_PER_SECOND_SQUARED = Angle2d.fromDegrees(10);
-
 
 	public static ArmSimulationConstants SIMULATION_CONSTANTS = new ArmSimulationConstants(
 		MAXIMUM_POSITION,
