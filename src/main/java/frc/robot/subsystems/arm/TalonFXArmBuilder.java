@@ -28,7 +28,7 @@ import frc.utils.angle2d.Angle2d;
 
 public class TalonFXArmBuilder {
 
-	private final TalonFXConfiguration config;
+	public final TalonFXConfiguration config;
 	private TalonFXFollowerConfig talonFXFollowerConfig = new TalonFXFollowerConfig();
 	private SysIdRoutine.Config sysIdRoutineConfig = new SysIdRoutine.Config();
 	private double signalsFrequency = RobotConstants.DEFAULT_SIGNALS_FREQUENCY_HERTZ;
