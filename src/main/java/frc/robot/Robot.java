@@ -4,6 +4,9 @@
 
 package frc.robot;
 
+import edu.wpi.first.math.geometry.Pose3d;
+import edu.wpi.first.math.geometry.Rotation3d;
+import edu.wpi.first.math.geometry.Translation3d;
 import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
@@ -21,6 +24,7 @@ import frc.robot.imu.factories.IMUFactory;
 import frc.robot.subsystems.swerve.factories.modules.ModulesFactory;
 import frc.robot.vision.cameras.limelight.Limelight;
 import frc.robot.vision.cameras.limelight.LimelightFilters;
+import frc.robot.vision.cameras.limelight.LimelightPipeline;
 import frc.robot.vision.cameras.limelight.LimelightStdDevCalculations;
 import frc.utils.angle2d.Angle2d;
 import frc.utils.auto.PathPlannerAutoWrapper;
@@ -45,6 +49,10 @@ public class Robot {
 	private final IMUWrapper imu;
 	private final IPoseEstimator poseEstimator;
 	private final List<Limelight> limelights;
+
+	private final Limelight limelightRight;
+	private final Limelight limelightLeft;
+	private final Limelight limelightElevator;
 
 	public Robot() {
 		BatteryUtil.scheduleLimiter();
@@ -71,7 +79,39 @@ public class Robot {
 			imu.getWrappedYaw().getTimestamp()
 		);
 
-		this.limelights = List.of();
+		this.limelightLeft = new Limelight(
+				"limelight-left",
+				"Vision",
+				new Pose3d(
+						new Translation3d(0.297, -0.143, 0.361),
+						new Rotation3d(Math.toRadians(-0.18), Math.toRadians(27.38), Math.toRadians(-0.35))
+				),
+				LimelightPipeline.APRIL_TAG
+		);
+
+		this.limelightRight = new Limelight(
+				"limelight-right",
+				"Vision",
+				new Pose3d(
+						new Translation3d(0.297, -0.143, 0.361),
+						new Rotation3d(Math.toRadians(-0.18), Math.toRadians(27.38), Math.toRadians(-0.35))
+				),
+				LimelightPipeline.APRIL_TAG
+		);
+
+		this.limelightElevator = new Limelight(
+				"limelight-elevator",
+				"Vision",
+				new Pose3d(
+						//elevator position logic
+						new Translation3d(0.297, -0.143, 0.361),
+						new Rotation3d(Math.toRadians(-0.18), Math.toRadians(27.38), Math.toRadians(-0.35))
+				),
+				LimelightPipeline.APRIL_TAG
+		);
+
+		this.limelights = List.of(limelightLeft,limelightRight,limelightElevator);
+
 		limelights.forEach(
 			limelight -> limelight.setMT1StdDevsCalculation(
 				LimelightStdDevCalculations.getMT1StdDevsCalculation(
@@ -127,6 +167,18 @@ public class Robot {
 
 	public IPoseEstimator getPoseEstimator() {
 		return poseEstimator;
+	}
+
+	public Limelight getLimelightElevator() {
+		return limelightElevator;
+	}
+
+	public Limelight getLimelightRight() {
+		return limelightRight;
+	}
+
+	public Limelight getLimelightLeft() {
+		return limelightLeft;
 	}
 
 	public Swerve getSwerve() {
