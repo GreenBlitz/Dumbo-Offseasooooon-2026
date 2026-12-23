@@ -1,4 +1,4 @@
-Pivot
+Pivot rollers
 -----------------------
 
 #### Motor

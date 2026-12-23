@@ -140,12 +140,12 @@ public class Robot {
 		return swerve;
 	}
 
-	public Arm getPivot(){
+	public Arm getPivot() {
 		return pivot;
 	}
 
-	public Roller getPivotRollers(){
-	    return pivotRollers;
+	public Roller getPivotRollers() {
+		return pivotRollers;
 	}
 
 	public List<Limelight> getLimelights() {
