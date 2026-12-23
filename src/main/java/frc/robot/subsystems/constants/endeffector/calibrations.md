@@ -8,5 +8,5 @@ End effector
 
 #### Motor Config
 - [ ] Is inverted
-- [ ] Gear ratio
+- [ ] Rotor to sensor ratio
 - [ ] Current limit
