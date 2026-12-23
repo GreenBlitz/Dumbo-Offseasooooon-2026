@@ -141,7 +141,7 @@ public class Robot {
 		return swerve;
 	}
 
-	public DynamicMotionMagicArm getElevator(){
+	public DynamicMotionMagicArm getElevator() {
 		return elevator;
 	}
 
