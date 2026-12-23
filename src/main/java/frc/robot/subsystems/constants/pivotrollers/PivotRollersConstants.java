@@ -12,7 +12,6 @@ import frc.robot.subsystems.roller.TalonFXRollerBuilder;
 public class PivotRollersConstants {
 
 	public static String LOG_PATH = RobotConstants.SUBSYSTEM_LOGPATH_PREFIX + "/PivotRollers";
-	public static Phoenix6DeviceID ID = IDs.TalonFXIDs.PIVOT_ROLLERS;
 
 	public static FeedbackConfigs FEEDBACK_CONFIG = new FeedbackConfigs();
 
@@ -44,7 +43,7 @@ public class PivotRollersConstants {
 			.withSignalsFrequency(SIGNAL_FREQUENCY)
 			.withArbitraryFeedForward(ARBITRARY_FEEDFORWARD)
 			.withSimulationConstants(SIMULATION_CONSTANTS)
-			.buildRoller(LOG_PATH, ID);
+			.buildRoller(LOG_PATH, IDs.TalonFXIDs.PIVOT_ROLLERS);
 	}
 
 }
