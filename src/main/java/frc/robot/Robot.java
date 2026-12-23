@@ -83,8 +83,8 @@ public class Robot {
 			"limelight-left",
 			"Vision",
 			new Pose3d(
-				new Translation3d(0.297, -0.143, 0.361),
-				new Rotation3d(Math.toRadians(-0.18), Math.toRadians(27.38), Math.toRadians(-0.35))
+				new Translation3d(0,0,0),
+				new Rotation3d(Math.toRadians(0), Math.toRadians(0), Math.toRadians(0))
 			),
 			LimelightPipeline.APRIL_TAG
 		);
@@ -93,8 +93,8 @@ public class Robot {
 			"limelight-right",
 			"Vision",
 			new Pose3d(
-				new Translation3d(0.297, -0.143, 0.361),
-				new Rotation3d(Math.toRadians(-0.18), Math.toRadians(27.38), Math.toRadians(-0.35))
+				new Translation3d(0,0,0),
+				new Rotation3d(Math.toRadians(0), Math.toRadians(0), Math.toRadians(0))
 			),
 			LimelightPipeline.APRIL_TAG
 		);
@@ -104,8 +104,8 @@ public class Robot {
 			"Vision",
 			new Pose3d(
 				// elevator position logic
-				new Translation3d(0.297, -0.143, 0.361),
-				new Rotation3d(Math.toRadians(-0.18), Math.toRadians(27.38), Math.toRadians(-0.35))
+				new Translation3d(0,0,0),
+				new Rotation3d(Math.toRadians(0), Math.toRadians(0), Math.toRadians(0))
 			),
 			LimelightPipeline.APRIL_TAG
 		);
