@@ -67,6 +67,7 @@ public class ElevatorConstants {
 			FOLLOWER_SLOT.kS = 0;
 		}
 		FOLLOWER_SLOT.GravityType = GravityTypeValue.Elevator_Static;
+		FOLLOWER_SLOT.StaticFeedforwardSign = StaticFeedforwardSignValue.UseClosedLoopSign;
 	}
 
 	public static double ARBITRARY_FEEDFORWARD = 0;
