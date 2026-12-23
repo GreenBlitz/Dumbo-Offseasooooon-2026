@@ -4,7 +4,6 @@ import com.ctre.phoenix6.configs.FeedbackConfigs;
 import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine;
 import frc.robot.IDs;
 import frc.robot.RobotConstants;
-import frc.robot.hardware.phoenix6.Phoenix6DeviceID;
 import frc.robot.subsystems.roller.Roller;
 import frc.robot.subsystems.roller.RollerSimulationConstants;
 import frc.robot.subsystems.roller.TalonFXRollerBuilder;
@@ -12,7 +11,6 @@ import frc.robot.subsystems.roller.TalonFXRollerBuilder;
 public class EndEffectorConstants {
 
 	public static String LOG_PATH = RobotConstants.SUBSYSTEM_LOGPATH_PREFIX + "/EndEffector";
-	public static Phoenix6DeviceID ID = IDs.TalonFXIDs.END_EFFECTOR;
 
 	public static FeedbackConfigs FEEDBACK_CONFIG = new FeedbackConfigs();
 
@@ -44,7 +42,7 @@ public class EndEffectorConstants {
 			.withSignalsFrequency(SIGNAL_FREQUENCY)
 			.withArbitraryFeedForward(ARBITRARY_FEEDFORWARD)
 			.withSimulationConstants(SIMULATION_CONSTANTS)
-			.buildRoller(LOG_PATH, ID);
+			.buildRoller(LOG_PATH, IDs.TalonFXIDs.END_EFFECTOR);
 	}
 
 }
