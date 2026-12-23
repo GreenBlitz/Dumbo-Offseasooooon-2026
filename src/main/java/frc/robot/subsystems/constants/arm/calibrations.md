@@ -8,7 +8,7 @@ Arm
 
 #### Motor Config
 - [ ] Is inverted
-- [ ] Gear ratio
+- [ ] Sensor to mechanism ratio
 - [ ] Current limit
 
 #### Positional constants
