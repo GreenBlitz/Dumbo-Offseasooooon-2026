@@ -14,6 +14,8 @@ import frc.robot.poseestimator.IPoseEstimator;
 import frc.robot.poseestimator.WPILibPoseEstimator.WPILibPoseEstimatorConstants;
 import frc.robot.poseestimator.WPILibPoseEstimator.WPILibPoseEstimatorWrapper;
 import frc.robot.subsystems.arm.Arm;
+import frc.robot.subsystems.arm.DynamicMotionMagicArm;
+import frc.robot.subsystems.constants.elevator.ElevatorConstants;
 import frc.robot.subsystems.constants.pivot.PivotConstants;
 import frc.robot.subsystems.swerve.Swerve;
 import frc.robot.subsystems.swerve.factories.constants.SwerveConstantsFactory;
@@ -41,6 +43,7 @@ public class Robot {
 
 	private final Swerve swerve;
 	private final Arm pivot;
+	private final DynamicMotionMagicArm elevator;
 
 	private final IMUWrapper imu;
 	private final IPoseEstimator poseEstimator;
@@ -60,6 +63,10 @@ public class Robot {
 		this.pivot = PivotConstants.createPivot();
 		pivot.setPosition(PivotConstants.MINIMUM_POSITION);
 		BrakeStateManager.add(() -> pivot.setBrake(true), () -> pivot.setBrake(false));
+
+		this.elevator = ElevatorConstants.createElevator();
+		elevator.setPosition(ElevatorConstants.MINIMUM_POSITION);
+		BrakeStateManager.add(() -> elevator.setBrake(true), () -> elevator.setBrake(false));
 
 		this.poseEstimator = new WPILibPoseEstimatorWrapper(
 			WPILibPoseEstimatorConstants.WPILIB_POSEESTIMATOR_LOGPATH,
@@ -105,6 +112,7 @@ public class Robot {
 	public void updateSubsystems() {
 		swerve.update();
 		pivot.update();
+		elevator.update();
 	}
 
 	public void periodic() {
@@ -131,6 +139,10 @@ public class Robot {
 
 	public Swerve getSwerve() {
 		return swerve;
+	}
+
+	public DynamicMotionMagicArm getElevator() {
+		return elevator;
 	}
 
 	public List<Limelight> getLimelights() {
