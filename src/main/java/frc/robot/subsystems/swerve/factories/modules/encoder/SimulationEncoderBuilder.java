@@ -15,16 +15,4 @@ public class SimulationEncoderBuilder {
 		return new EmptyAngleEncoder(logPath);
 	}
 
-	public static EncoderSignals buildSignals() {
-		return new EncoderSignals(new AngleSignal("yaw", AngleUnit.DEGREES) {
-
-			@Override
-			protected void updateValue(TimedValue<Angle2d> timedValue) {
-				timedValue.setValue(new Angle2d());
-				timedValue.setTimestamp(TimeUtil.getCurrentTimeSeconds());
-			}
-
-		});
-	}
-
 }

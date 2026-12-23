@@ -27,7 +27,6 @@ public class Module {
 	private final ModuleSpecificConstants constants;
 
 	private final IAngleEncoder encoder;
-	private final EncoderSignals encoderSignals;
 
 	private final ControllableMotor steer;
 	private final SteerRequests steerRequests;
@@ -47,7 +46,6 @@ public class Module {
 	public Module(
 		ModuleSpecificConstants constants,
 		IAngleEncoder encoder,
-		EncoderSignals encoderSignals,
 		ControllableMotor steer,
 		SteerRequests steerRequests,
 		SteerSignals steerSignals,
@@ -58,7 +56,6 @@ public class Module {
 		this.constants = constants;
 
 		this.encoder = encoder;
-		this.encoderSignals = encoderSignals;
 
 		this.steer = steer;
 		this.steerRequests = steerRequests;
@@ -116,7 +113,7 @@ public class Module {
 		steer.updateSimulation();
 		drive.updateSimulation();
 
-		encoder.updateInputs(encoderSignals.position());
+		encoder.updateInputs(encoder.getPositionSignal());
 		steer.updateInputs(steerSignals.position(), steerSignals.velocity(), steerSignals.current(), steerSignals.voltage());
 		drive.updateInputs(driveSignals.position(), driveSignals.velocity(), driveSignals.current(), driveSignals.voltage());
 
@@ -143,7 +140,7 @@ public class Module {
 	}
 
 	public void resetSteerByEncoder() {
-		startingSteerPosition = encoderSignals.position().getLatestValue();
+		startingSteerPosition = encoder.getPosition();
 		steer.resetPosition(startingSteerPosition);
 	}
 

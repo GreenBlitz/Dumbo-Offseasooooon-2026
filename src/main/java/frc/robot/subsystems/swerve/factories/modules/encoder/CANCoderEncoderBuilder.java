@@ -45,18 +45,7 @@ class CANCoderEncoderBuilder {
 			new Alert(Alert.AlertType.ERROR, logPath + "ConfigurationFailAt", true).report();
 		}
 
-		return new CANCoderEncoder(logPath, cancoder, encoderDeviceID.busChain());
-	}
-
-	static EncoderSignals buildSignals(CANCoderEncoder encoder) {
-		return new EncoderSignals(
-			Phoenix6SignalBuilder.buildAngleSignal(
-				encoder.getDevice().getPosition(),
-				RobotConstants.DEFAULT_SIGNALS_FREQUENCY_HERTZ,
-				AngleUnit.ROTATIONS,
-				encoder.getBusChain()
-			)
-		);
+		return new CANCoderEncoder(logPath, cancoder,RobotConstants.DEFAULT_SIGNALS_FREQUENCY_HERTZ, encoderDeviceID.busChain());
 	}
 
 }
