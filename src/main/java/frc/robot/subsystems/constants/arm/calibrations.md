@@ -16,7 +16,6 @@ Arm
 - [ ] Min position
 - [ ] Forward limit
 - [ ] Backwards limit
-- [ ] Reset position
 - [ ] Length
 
 #### FeedForward
@@ -25,6 +24,8 @@ Arm
 - [ ] kD
 - [ ] kS
 - [ ] kG
+- [ ] kA
+- [ ] kV
 - [ ] Arbitrary feedforward
 
 #### Motion Magic

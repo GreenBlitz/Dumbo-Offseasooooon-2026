@@ -21,13 +21,11 @@ public class ArmConstants {
 	public static Phoenix6DeviceID ID = IDs.TalonFXIDs.ARM;
 
 	public static String CANCODER_LOG_PATH = LOG_PATH + "/CANCoder";
-	public static Phoenix6DeviceID CANCODER_ID = IDs.TalonFXIDs.ARM_CANCODER;
-
+	public static Phoenix6DeviceID CANCODER_ID = IDs.CANCoderIDs.ARM_CANCODER;
 
 	public static FeedbackConfigs FEEDBACK_CONFIG = new FeedbackConfigs();
 	public static final Slot0Configs REAL_SLOT = new Slot0Configs();
 	public static final Slot0Configs SIMULATION_SLOT = new Slot0Configs();
-
 
 	static {
 		FEEDBACK_CONFIG.RotorToSensorRatio = 1;
@@ -36,7 +34,6 @@ public class ArmConstants {
 			new CANCoderEncoder(CANCODER_LOG_PATH, new CANcoder(CANCODER_ID.id(), CANCODER_ID.busChain().getCANBus()), CANCODER_ID.busChain())
 				.getDevice()
 		);
-
 
 		REAL_SLOT.kP = 0;
 		REAL_SLOT.kI = 0;
