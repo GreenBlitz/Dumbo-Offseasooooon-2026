@@ -8,6 +8,7 @@ import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.RobotManager;
+import frc.robot.hardware.phoenix6.angleencoder.CANCoderEncoder;
 import frc.robot.imu.IMUWrapper;
 import frc.robot.hardware.phoenix6.BusChain;
 import frc.robot.poseestimator.IPoseEstimator;
@@ -45,6 +46,8 @@ public class Robot {
 	private final Arm pivot;
 	private final DynamicMotionMagicArm arm;
 
+	private final CANCoderEncoder armCanCoder;
+
 	private final IMUWrapper imu;
 	private final IPoseEstimator poseEstimator;
 	private final List<Limelight> limelights;
@@ -64,7 +67,8 @@ public class Robot {
 		pivot.setPosition(PivotConstants.MINIMUM_POSITION);
 		BrakeStateManager.add(() -> pivot.setBrake(true), () -> pivot.setBrake(false));
 
-		this.arm = ArmConstants.createArm();
+		this.armCanCoder = ArmConstants.createArmCanCoder();
+		this.arm = ArmConstants.createArm(armCanCoder);
 		arm.setPosition(ArmConstants.MINIMUM_POSITION);
 		BrakeStateManager.add(() -> arm.setBrake(true), () -> arm.setBrake(false));
 

@@ -8,7 +8,6 @@ import com.ctre.phoenix6.signals.StaticFeedforwardSignValue;
 import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine;
 import frc.robot.IDs;
 import frc.robot.RobotConstants;
-import frc.robot.hardware.phoenix6.Phoenix6DeviceID;
 import frc.robot.hardware.phoenix6.angleencoder.CANCoderEncoder;
 import frc.robot.subsystems.arm.ArmSimulationConstants;
 import frc.robot.subsystems.arm.DynamicMotionMagicArm;
@@ -18,10 +17,8 @@ import frc.utils.angle2d.Angle2d;
 public class ArmConstants {
 
 	public static String LOG_PATH = RobotConstants.SUBSYSTEM_LOGPATH_PREFIX + "/Arm";
-	public static Phoenix6DeviceID ID = IDs.TalonFXIDs.ARM;
 
 	public static String CANCODER_LOG_PATH = LOG_PATH + "/CANCoder";
-	public static Phoenix6DeviceID CANCODER_ID = IDs.CANCoderIDs.ARM_CANCODER;
 
 	public static FeedbackConfigs FEEDBACK_CONFIG = new FeedbackConfigs();
 	public static final Slot0Configs REAL_SLOT = new Slot0Configs();
@@ -30,10 +27,6 @@ public class ArmConstants {
 	static {
 		FEEDBACK_CONFIG.RotorToSensorRatio = 1;
 		FEEDBACK_CONFIG.SensorToMechanismRatio = 1;
-		FEEDBACK_CONFIG.withFusedCANcoder(
-			new CANCoderEncoder(CANCODER_LOG_PATH, new CANcoder(CANCODER_ID.id(), CANCODER_ID.busChain().getCANBus()), CANCODER_ID.busChain())
-				.getDevice()
-		);
 
 		REAL_SLOT.kP = 0;
 		REAL_SLOT.kI = 0;
@@ -81,19 +74,23 @@ public class ArmConstants {
 		ARM_LENGTH_METERS
 	);
 
-	public static DynamicMotionMagicArm createArm() {
+	public static DynamicMotionMagicArm createArm(CANCoderEncoder armCanCoder) {
 		return new TalonFXArmBuilder().withSupplyCurrentLimit(CURRENT_LIMIT)
 			.withStatorCurrentLimit(CURRENT_LIMIT)
 			.withInverted(IS_INVERTED)
 			.withSysIdRoutineConfig(SYS_ID_CONFIG_ROUTINE)
-			.withFeedbackConfigs(FEEDBACK_CONFIG)
+			.withFeedbackConfigs(FEEDBACK_CONFIG.withFusedCANcoder(armCanCoder.getDevice()))
 			.withSlotsConfig(REAL_SLOT, SIMULATION_SLOT)
 			.withSignalsFrequency(SIGNAL_FREQUENCY)
 			.withArbitraryFeedForward(ARBITRARY_FEEDFORWARD)
 			.withForwardSoftwareLimit(FORWARD_SOFTWARE_LIMIT)
 			.withReverseSoftwareLimit(REVERSE_SOFTWARE_LIMIT)
 			.withSimulationConstants(SIMULATION_CONSTANTS)
-			.buildDynamicMotionMagicArm(LOG_PATH, ID, MAX_VELOCITY_ANGLES_PER_SECOND, MAX_ACCELERATION_ANGLES_PER_SECOND_SQUARED);
+			.buildDynamicMotionMagicArm(LOG_PATH, IDs.TalonFXIDs.ARM, MAX_VELOCITY_ANGLES_PER_SECOND, MAX_ACCELERATION_ANGLES_PER_SECOND_SQUARED);
+	}
+
+	public static CANCoderEncoder createArmCanCoder(){
+		return new CANCoderEncoder(CANCODER_LOG_PATH,new CANcoder(IDs.CANCoderIDs.ARM_CANCODER.id(),IDs.CANCoderIDs.ARM_CANCODER.busChain().getCANBus()),IDs.CANCoderIDs.ARM_CANCODER.busChain());
 	}
 
 }
