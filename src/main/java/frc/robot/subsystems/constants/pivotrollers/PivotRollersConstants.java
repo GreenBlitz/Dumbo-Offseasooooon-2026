@@ -4,7 +4,6 @@ import com.ctre.phoenix6.configs.FeedbackConfigs;
 import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine;
 import frc.robot.IDs;
 import frc.robot.RobotConstants;
-import frc.robot.hardware.phoenix6.Phoenix6DeviceID;
 import frc.robot.subsystems.roller.Roller;
 import frc.robot.subsystems.roller.RollerSimulationConstants;
 import frc.robot.subsystems.roller.TalonFXRollerBuilder;
