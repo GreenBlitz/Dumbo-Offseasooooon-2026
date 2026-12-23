@@ -50,8 +50,8 @@ public class Robot {
 	private final IPoseEstimator poseEstimator;
 	private final List<Limelight> limelights;
 
-	private final Limelight limelightRight;
-	private final Limelight limelightLeft;
+	private final Limelight limelightBack;
+	private final Limelight limelightFront;
 	private final Limelight limelightElevator;
 
 	public Robot() {
@@ -79,23 +79,23 @@ public class Robot {
 			imu.getWrappedYaw().getTimestamp()
 		);
 
-		this.limelightLeft = new Limelight(
-			"limelight-left",
-			"Vision",
+		this.limelightFront = new Limelight(
+			"limelight-front",
+			Limelight.DEFAULT_LOG_PATH_PREFIX,
 			new Pose3d(new Translation3d(0, 0, 0), new Rotation3d(Math.toRadians(0), Math.toRadians(0), Math.toRadians(0))),
 			LimelightPipeline.APRIL_TAG
 		);
 
-		this.limelightRight = new Limelight(
-			"limelight-right",
-			"Vision",
+		this.limelightBack = new Limelight(
+			"limelight-back",
+			Limelight.DEFAULT_LOG_PATH_PREFIX,
 			new Pose3d(new Translation3d(0, 0, 0), new Rotation3d(Math.toRadians(0), Math.toRadians(0), Math.toRadians(0))),
 			LimelightPipeline.APRIL_TAG
 		);
 
 		this.limelightElevator = new Limelight(
 			"limelight-elevator",
-			"Vision",
+			Limelight.DEFAULT_LOG_PATH_PREFIX,
 			new Pose3d(
 				// elevator position logic
 				new Translation3d(0, 0, 0),
@@ -104,7 +104,7 @@ public class Robot {
 			LimelightPipeline.APRIL_TAG
 		);
 
-		this.limelights = List.of(limelightLeft, limelightRight, limelightElevator);
+		this.limelights = List.of(limelightFront, limelightBack, limelightElevator);
 
 		limelights.forEach(
 			limelight -> limelight.setMT1StdDevsCalculation(
@@ -167,12 +167,12 @@ public class Robot {
 		return limelightElevator;
 	}
 
-	public Limelight getLimelightRight() {
-		return limelightRight;
+	public Limelight getLimelightBack() {
+		return limelightBack;
 	}
 
-	public Limelight getLimelightLeft() {
-		return limelightLeft;
+	public Limelight getLimelightFront() {
+		return limelightFront;
 	}
 
 	public Swerve getSwerve() {
