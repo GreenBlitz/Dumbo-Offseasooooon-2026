@@ -80,37 +80,37 @@ public class Robot {
 		);
 
 		this.limelightLeft = new Limelight(
-				"limelight-left",
-				"Vision",
-				new Pose3d(
-						new Translation3d(0.297, -0.143, 0.361),
-						new Rotation3d(Math.toRadians(-0.18), Math.toRadians(27.38), Math.toRadians(-0.35))
-				),
-				LimelightPipeline.APRIL_TAG
+			"limelight-left",
+			"Vision",
+			new Pose3d(
+				new Translation3d(0.297, -0.143, 0.361),
+				new Rotation3d(Math.toRadians(-0.18), Math.toRadians(27.38), Math.toRadians(-0.35))
+			),
+			LimelightPipeline.APRIL_TAG
 		);
 
 		this.limelightRight = new Limelight(
-				"limelight-right",
-				"Vision",
-				new Pose3d(
-						new Translation3d(0.297, -0.143, 0.361),
-						new Rotation3d(Math.toRadians(-0.18), Math.toRadians(27.38), Math.toRadians(-0.35))
-				),
-				LimelightPipeline.APRIL_TAG
+			"limelight-right",
+			"Vision",
+			new Pose3d(
+				new Translation3d(0.297, -0.143, 0.361),
+				new Rotation3d(Math.toRadians(-0.18), Math.toRadians(27.38), Math.toRadians(-0.35))
+			),
+			LimelightPipeline.APRIL_TAG
 		);
 
 		this.limelightElevator = new Limelight(
-				"limelight-elevator",
-				"Vision",
-				new Pose3d(
-						//elevator position logic
-						new Translation3d(0.297, -0.143, 0.361),
-						new Rotation3d(Math.toRadians(-0.18), Math.toRadians(27.38), Math.toRadians(-0.35))
-				),
-				LimelightPipeline.APRIL_TAG
+			"limelight-elevator",
+			"Vision",
+			new Pose3d(
+				// elevator position logic
+				new Translation3d(0.297, -0.143, 0.361),
+				new Rotation3d(Math.toRadians(-0.18), Math.toRadians(27.38), Math.toRadians(-0.35))
+			),
+			LimelightPipeline.APRIL_TAG
 		);
 
-		this.limelights = List.of(limelightLeft,limelightRight,limelightElevator);
+		this.limelights = List.of(limelightLeft, limelightRight, limelightElevator);
 
 		limelights.forEach(
 			limelight -> limelight.setMT1StdDevsCalculation(
