@@ -82,20 +82,14 @@ public class Robot {
 		this.limelightLeft = new Limelight(
 			"limelight-left",
 			"Vision",
-			new Pose3d(
-				new Translation3d(0,0,0),
-				new Rotation3d(Math.toRadians(0), Math.toRadians(0), Math.toRadians(0))
-			),
+			new Pose3d(new Translation3d(0, 0, 0), new Rotation3d(Math.toRadians(0), Math.toRadians(0), Math.toRadians(0))),
 			LimelightPipeline.APRIL_TAG
 		);
 
 		this.limelightRight = new Limelight(
 			"limelight-right",
 			"Vision",
-			new Pose3d(
-				new Translation3d(0,0,0),
-				new Rotation3d(Math.toRadians(0), Math.toRadians(0), Math.toRadians(0))
-			),
+			new Pose3d(new Translation3d(0, 0, 0), new Rotation3d(Math.toRadians(0), Math.toRadians(0), Math.toRadians(0))),
 			LimelightPipeline.APRIL_TAG
 		);
 
@@ -104,7 +98,7 @@ public class Robot {
 			"Vision",
 			new Pose3d(
 				// elevator position logic
-				new Translation3d(0,0,0),
+				new Translation3d(0, 0, 0),
 				new Rotation3d(Math.toRadians(0), Math.toRadians(0), Math.toRadians(0))
 			),
 			LimelightPipeline.APRIL_TAG
