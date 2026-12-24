@@ -15,9 +15,11 @@ import frc.robot.poseestimator.IPoseEstimator;
 import frc.robot.poseestimator.WPILibPoseEstimator.WPILibPoseEstimatorConstants;
 import frc.robot.poseestimator.WPILibPoseEstimator.WPILibPoseEstimatorWrapper;
 import frc.robot.subsystems.arm.Arm;
+import frc.robot.subsystems.constants.endeffector.EndEffectorConstants;
 import frc.robot.subsystems.arm.DynamicMotionMagicArm;
 import frc.robot.subsystems.constants.arm.ArmConstants;
 import frc.robot.subsystems.constants.pivot.PivotConstants;
+import frc.robot.subsystems.roller.Roller;
 import frc.robot.subsystems.swerve.Swerve;
 import frc.robot.subsystems.swerve.factories.constants.SwerveConstantsFactory;
 import frc.robot.imu.factories.IMUFactory;
@@ -45,6 +47,7 @@ public class Robot {
 	private final Swerve swerve;
 	private final Arm pivot;
 	private final DynamicMotionMagicArm arm;
+	private final Roller endEffector;
 
 	private final CANCoderEncoder armCanCoder;
 
@@ -69,8 +72,11 @@ public class Robot {
 
 		this.armCanCoder = ArmConstants.createArmCanCoder();
 		this.arm = ArmConstants.createArm(armCanCoder);
-		arm.setPosition(ArmConstants.MINIMUM_POSITION);
+		arm.setPosition(armCanCoder.getPosition());
 		BrakeStateManager.add(() -> arm.setBrake(true), () -> arm.setBrake(false));
+
+		this.endEffector = EndEffectorConstants.createEndEffector();
+		BrakeStateManager.add(() -> endEffector.setBrake(true), () -> endEffector.setBrake(false));
 
 		this.poseEstimator = new WPILibPoseEstimatorWrapper(
 			WPILibPoseEstimatorConstants.WPILIB_POSEESTIMATOR_LOGPATH,
@@ -117,12 +123,14 @@ public class Robot {
 		swerve.update();
 		pivot.update();
 		arm.update();
+		endEffector.update();
 	}
 
 	public void periodic() {
 		BusChain.refreshAll();
 
 		imu.updateIMU();
+		armCanCoder.update();
 		updateSubsystems();
 		poseEstimator.updateOdometry(swerve.getAllOdometryData());
 
@@ -151,6 +159,10 @@ public class Robot {
 
 	public DynamicMotionMagicArm getArm() {
 		return arm;
+	}
+
+	public Roller getEndEffector() {
+		return endEffector;
 	}
 
 	public List<Limelight> getLimelights() {

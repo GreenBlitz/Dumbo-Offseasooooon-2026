@@ -93,9 +93,9 @@ public class ArmConstants {
 	public static CANCoderEncoder createArmCanCoder() {
 		return new CANCoderEncoder(
 			CANCODER_LOG_PATH,
-			new CANcoder(IDs.CANCoderIDs.ARM_CANCODER.id(), IDs.CANCoderIDs.ARM_CANCODER.busChain().getCANBus()),
+			new CANcoder(IDs.CANCoderIDs.ARM.id(), IDs.CANCoderIDs.ARM.busChain().getCANBus()),
 			SIGNAL_FREQUENCY,
-			IDs.CANCoderIDs.ARM_CANCODER.busChain()
+			IDs.CANCoderIDs.ARM.busChain()
 		);
 	}
 

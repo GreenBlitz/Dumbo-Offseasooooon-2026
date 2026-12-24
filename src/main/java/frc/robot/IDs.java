@@ -23,9 +23,11 @@ public class IDs {
 
 		public static final Phoenix6DeviceID SWERVE_BACK_RIGHT_DRIVE = new Phoenix6DeviceID(7, BusChain.ROBORIO);
 
+		public static final Phoenix6DeviceID ARM = new Phoenix6DeviceID(20, BusChain.CANIVORE);
+
 		public static final Phoenix6DeviceID PIVOT = new Phoenix6DeviceID(30, BusChain.ROBORIO);
 
-		public static final Phoenix6DeviceID ARM = new Phoenix6DeviceID(20, BusChain.CANIVORE);
+		public static final Phoenix6DeviceID END_EFFECTOR = new Phoenix6DeviceID(40, BusChain.CANIVORE);
 
 	}
 
@@ -39,7 +41,7 @@ public class IDs {
 
 		public static final Phoenix6DeviceID SWERVE_BACK_RIGHT = new Phoenix6DeviceID(3, BusChain.ROBORIO);
 
-		public static final Phoenix6DeviceID ARM_CANCODER = new Phoenix6DeviceID(20, BusChain.CANIVORE);
+		public static final Phoenix6DeviceID ARM = new Phoenix6DeviceID(20, BusChain.CANIVORE);
 
 	}
 

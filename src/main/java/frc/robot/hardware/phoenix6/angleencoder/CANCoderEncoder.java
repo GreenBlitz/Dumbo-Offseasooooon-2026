@@ -12,12 +12,12 @@ import frc.robot.hardware.phoenix6.Phoenix6Device;
 public class CANCoderEncoder extends Phoenix6Device implements IAngleEncoder {
 
 	private final CANcoder encoder;
-	private final Phoenix6AngleSignal position;
+	private final Phoenix6AngleSignal positionSignal;
 
 	public CANCoderEncoder(String logPath, CANcoder encoder, double signalFrequency, BusChain busChain) {
 		super(logPath, busChain);
 		this.encoder = encoder;
-		this.position = Phoenix6SignalBuilder.buildAngleSignal(encoder.getAbsolutePosition(), signalFrequency, AngleUnit.ROTATIONS, busChain);
+		this.positionSignal = Phoenix6SignalBuilder.buildAngleSignal(encoder.getAbsolutePosition(), signalFrequency, AngleUnit.ROTATIONS, busChain);
 		encoder.optimizeBusUtilization();
 	}
 
@@ -28,12 +28,12 @@ public class CANCoderEncoder extends Phoenix6Device implements IAngleEncoder {
 
 	@Override
 	public Angle2d getPosition() {
-		return position.getLatestValue();
+		return positionSignal.getLatestValue();
 	}
 
 	@Override
 	public Phoenix6AngleSignal getPositionSignal() {
-		return position;
+		return positionSignal;
 	}
 
 	@Override
@@ -43,7 +43,7 @@ public class CANCoderEncoder extends Phoenix6Device implements IAngleEncoder {
 
 	@Override
 	public void update() {
-		this.updateInputs(position);
+		this.updateInputs(positionSignal);
 	}
 
 }
