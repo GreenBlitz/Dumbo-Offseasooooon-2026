@@ -222,33 +222,38 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 			return Optional.empty();
 		}
 
-		// A frame can arrive after this cycle's pose sample. Preserve it even if NT advances before the next sample.
 		double now = Conversions.microSecondsToSeconds(sampleMicros);
 		boolean pendingReady = pendingMT1 != null && lastCaptureSeconds <= now;
 		var estimate = movingInputs.getEstimate();
+		var lensPose = movingInputs.getRawPose();
 		double capture = estimate.timestampSeconds();
 		boolean fresh = movingInputs.publishTimestampMicros > lastPublishMicros
 			&& estimate.tagCount() > 0
 			&& estimate.latency() >= 0
 			&& Double.isFinite(capture)
-			&& capture > lastCaptureSeconds;
+			&& capture > lastCaptureSeconds
+			&& isFinite(lensPose);
 		if (fresh) {
 			lastPublishMicros = movingInputs.publishTimestampMicros;
 			lastCaptureSeconds = capture;
 		}
 
 		var frame = movingInputs;
-		if (pendingReady) {
+		// Prefer the newest usable capture. Only defer frames newer than the latest mount sample.
+		if (fresh && capture <= now) {
+			pendingMT1 = null;
+		} else if (pendingReady) {
 			frame = pendingMT1;
 			pendingMT1 = fresh ? movingInputs.clone() : null;
 			estimate = frame.getEstimate();
-		} else if (fresh && capture > now) {
+			lensPose = frame.getRawPose();
+		} else if (fresh) {
 			pendingMT1 = movingInputs.clone();
 			return Optional.empty();
 		}
 		inputs.mt1Inputs().mtRawData = estimate;
 		inputs.mt1Inputs().primaryTagPoseInCameraSpace = frame.primaryTagPoseInCameraSpace;
-		return pendingReady || fresh ? Optional.of(frame.getRawPose()) : Optional.empty();
+		return pendingReady || fresh ? Optional.of(lensPose) : Optional.empty();
 	}
 
 	public void updateMT2() {
@@ -288,7 +293,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		sampleMicros = cycle;
 		mt1PoseObservation = null;
 		Pose3d sample = cameraPoseSupplier.get();
-		if (!isFinite(sample)) {
+		if (sample == null || !isFinite(sample)) {
 			// Never interpolate across missing mechanism feedback.
 			poseHistory.clear();
 			return;

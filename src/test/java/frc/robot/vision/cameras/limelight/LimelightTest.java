@@ -167,8 +167,9 @@ class LimelightTest {
 		assertEquals(lens.toPose2d(), camera.getMT1RawData().pose());
 	}
 
-	@Test
-	void invalidElevatorSampleBreaksHistoryUntilFreshSamplesBracketTheFrame() {
+	@ParameterizedTest
+	@ValueSource(booleans = {true, false})
+	void invalidElevatorSampleBreaksHistoryUntilFreshSamplesBracketTheFrame(boolean missing) {
 		AtomicReference<Pose3d> position = new AtomicReference<>(Pose3d.kZero);
 		Limelight camera = new Limelight("limelight-invalid-mount", "Vision", position::get, LimelightPipeline.APRIL_TAG);
 		connect(camera);
@@ -176,7 +177,7 @@ class LimelightTest {
 		double[] frame = {2, 3, 0.5, 0, 0, 0, 10, 1, 0, 2, 1};
 
 		SimHooks.stepTiming(0.02);
-		position.set(new Pose3d(0, 0, Double.NaN, Rotation3d.kZero));
+		position.set(missing ? null : new Pose3d(0, 0, Double.NaN, Rotation3d.kZero));
 		entry.set(frame, nowMicros());
 		camera.updateMT1();
 		assertTrue(camera.getIndependentRobotPose().isEmpty());
@@ -216,7 +217,49 @@ class LimelightTest {
 	}
 
 	@Test
-	void framesBetweenMountSamplesAreCompensatedOnceEvenWhenNetworkTablesAdvances() {
+	void newestCompensableFrameReplacesPendingFrameWithoutAnExtraCycle() {
+		AtomicReference<Pose3d> position = new AtomicReference<>(Pose3d.kZero);
+		Limelight camera = new Limelight("limelight-latest", "Vision", position::get, LimelightPipeline.APRIL_TAG);
+		connect(camera);
+		var entry = LimelightHelpers.getLimelightDoubleArrayEntry(camera.getName(), "botpose_wpiblue");
+		long start = nowMicros();
+		entry.set(new double[] {2.002, 3, 0, 0, 0, 0, 8, 1, 0, 2, 1}, start + 10_000);
+		camera.updateMT1();
+		assertTrue(camera.getIndependentRobotPose().isEmpty());
+
+		// Both captures (2 ms and 12 ms) are now bracketed by the mount samples.
+		SimHooks.stepTiming(0.02);
+		position.set(new Pose3d(0.02, 0, 0, Rotation3d.kZero));
+		entry.set(new double[] {3.012, 3, 0, 0, 0, 0, 8, 2, 0, 2, 1}, start + 20_000);
+		camera.updateMT1();
+		var observation = camera.getIndependentRobotPose().orElseThrow();
+		assertEquals(3, observation.robotPose().getX(), 1e-9);
+		assertEquals((start + 12_000) / 1e6, observation.timestampSeconds(), 1e-9);
+		assertEquals(2, camera.getMT1RawData().tagCount());
+
+		SimHooks.stepTiming(0.02);
+		camera.updateMT1();
+		assertTrue(camera.getIndependentRobotPose().isEmpty());
+	}
+
+	@Test
+	void invalidNewerPoseDoesNotDisplaceAUsablePendingFrame() {
+		Limelight camera = new Limelight("limelight-invalid-newer", "Vision", () -> Pose3d.kZero, LimelightPipeline.APRIL_TAG);
+		connect(camera);
+		var entry = LimelightHelpers.getLimelightDoubleArrayEntry(camera.getName(), "botpose_wpiblue");
+		entry.set(new double[] {2, 3, 0, 0, 0, 0, 8, 1, 0, 2, 1}, nowMicros() + 10_000);
+		camera.updateMT1();
+		assertTrue(camera.getIndependentRobotPose().isEmpty());
+
+		SimHooks.stepTiming(0.02);
+		entry.set(new double[] {Double.NaN, 3, 0, 0, 0, 0, 8, 2, 0, 2, 1}, nowMicros());
+		camera.updateMT1();
+		assertEquals(2, camera.getIndependentRobotPose().orElseThrow().robotPose().getX(), 1e-9);
+		assertEquals(1, camera.getMT1RawData().tagCount());
+	}
+
+	@Test
+	void pendingFrameIsUsedWhileNewerFrameStillNeedsAnotherMountSample() {
 		AtomicReference<Pose3d> position = new AtomicReference<>(Pose3d.kZero);
 		Limelight camera = new Limelight("limelight-between", "Vision", position::get, LimelightPipeline.APRIL_TAG);
 		connect(camera);
