@@ -90,7 +90,7 @@ public class Robot {
 			"limelight-back",
 			Limelight.DEFAULT_LOG_PATH_PREFIX,
 			new Pose3d(new Translation3d(0, 0, 0), new Rotation3d(Math.toRadians(0), Math.toRadians(0), Math.toRadians(0))),
-			LimelightPipeline.APRIL_TAG
+			LimelightPipeline.NEURAL_DETECTION
 		);
 
 		this.limelightElevator = new Limelight(
