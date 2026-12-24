@@ -17,7 +17,8 @@ public class CANCoderEncoder extends Phoenix6Device implements IAngleEncoder {
 	public CANCoderEncoder(String logPath, CANcoder encoder, double signalFrequency, BusChain busChain) {
 		super(logPath, busChain);
 		this.encoder = encoder;
-		this.positionSignal = Phoenix6SignalBuilder.buildAngleSignal(encoder.getAbsolutePosition(), signalFrequency, AngleUnit.ROTATIONS, busChain);
+		this.positionSignal = Phoenix6SignalBuilder
+			.buildAngleSignal(encoder.getAbsolutePosition(), signalFrequency, AngleUnit.ROTATIONS, busChain);
 		encoder.optimizeBusUtilization();
 	}
 
