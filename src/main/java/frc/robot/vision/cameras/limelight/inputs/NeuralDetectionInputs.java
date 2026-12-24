@@ -7,6 +7,8 @@ import org.littletonrobotics.junction.AutoLog;
 @AutoLog
 public class NeuralDetectionInputs {
 
+	public double captureTimestampSeconds;
+
 	public LimelightTarget2dValues target2dValues = new LimelightTarget2dValues();
 
 	public LimelightHelpers.RawDetection[] rawDetections = new LimelightHelpers.RawDetection[] {};

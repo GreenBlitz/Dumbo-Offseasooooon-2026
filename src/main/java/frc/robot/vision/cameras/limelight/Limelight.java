@@ -1,19 +1,19 @@
 package frc.robot.vision.cameras.limelight;
 
 import edu.wpi.first.math.geometry.*;
+import edu.wpi.first.networktables.TimestampedDoubleArray;
 import frc.robot.vision.DetectedObjectObservation;
 import frc.robot.vision.RobotPoseObservation;
+import frc.robot.vision.cameras.CameraMount;
 import frc.robot.vision.cameras.limelight.inputs.LimelightInputsSet;
 import frc.robot.vision.interfaces.ObjectDetector;
 import frc.robot.vision.interfaces.OrientationRequiringRobotPoseSupplier;
 import frc.robot.vision.interfaces.IndependentRobotPoseSupplier;
-import frc.utils.Conversions;
 import frc.utils.angle2d.Angle2d;
 import frc.utils.limelight.LimelightHelpers;
 import frc.utils.Filter;
 import frc.utils.limelight.LimelightHelpersAdditions;
 import frc.utils.math.StandardDeviations2D;
-import frc.utils.time.TimeUtil;
 import org.littletonrobotics.junction.Logger;
 
 import java.util.ArrayList;
@@ -24,9 +24,14 @@ import java.util.function.Supplier;
 
 public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, OrientationRequiringRobotPoseSupplier {
 
+	public enum CameraType {
+		MOVING,
+		STILL
+	}
+
 	private final String name;
 	private final String logPath;
-	private final Pose3d robotRelativeCameraPose;
+	private final LimelightMount mount;
 
 	private final ArrayList<DetectedObjectObservation> neuralDetections;
 	private final ArrayList<DetectedObjectObservation> colorDetections;
@@ -47,11 +52,24 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 	private LimelightPipeline pipeline;
 
 	public Limelight(String name, String logPathPrefix, Pose3d robotRelativeCameraPose, LimelightPipeline pipeline) {
+		this(name, logPathPrefix, CameraMount.fixed(LimelightMount.convertCoordinates(robotRelativeCameraPose)), pipeline);
+	}
+
+	/**
+	 * Supply the measured camera pose in Limelight calibration coordinates (forward, right, up in meters, positive pitch up). Call
+	 * {@link #updateHardwareInputs()} after updating the mechanism each cycle. The initial pose stays configured on the camera so delayed frames
+	 * can be corrected locally.
+	 */
+	public Limelight(String name, String logPathPrefix, Supplier<Pose3d> robotRelativeCameraPoseSupplier, LimelightPipeline pipeline) {
+		this(name, logPathPrefix, CameraMount.moving(() -> LimelightMount.convertCoordinates(robotRelativeCameraPoseSupplier.get())), pipeline);
+	}
+
+	/** A composed mount uses WPILib coordinates. Limelight calibration conversion happens at the camera boundary. */
+	public Limelight(String name, String logPathPrefix, CameraMount mount, LimelightPipeline pipeline) {
 		this.name = name;
 		this.logPath = logPathPrefix + "/" + name;
-
-		this.robotRelativeCameraPose = robotRelativeCameraPose;
-		setRobotRelativeCameraPose(robotRelativeCameraPose);
+		this.mount = new LimelightMount(mount);
+		configureReferenceMount(this.mount.getCurrentPose());
 
 		this.neuralDetections = new ArrayList<>();
 		this.colorDetections = new ArrayList<>();
@@ -76,20 +94,24 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		if (pipeline.isNeuralDetecting()) {
 			neuralDetections.clear();
 
-			inputs.neuralDetectionInputs().target2dValues = LimelightTarget2dValues.fromArray(LimelightHelpers.getT2DArray(name));
+			TimestampedDoubleArray frame = LimelightHelpers.getLimelightDoubleArrayEntry(name, "t2d").getAtomic();
+			inputs.neuralDetectionInputs().target2dValues = LimelightTarget2dValues.fromArray(frame.value);
+			inputs.neuralDetectionInputs().captureTimestampSeconds = getTarget2dValues().getCaptureTimestampSeconds(frame.timestamp);
 			inputs.neuralDetectionInputs().rawDetections = LimelightHelpers.getRawDetections(name);
 			Logger.processInputs(logPath + "/neuralDetectionInputs", inputs.neuralDetectionInputs());
 
-			if (getTarget2dValues().isValid()) {
+			double timestamp = inputs.neuralDetectionInputs().captureTimestampSeconds;
+			Optional<Pose3d> capturePose = mount.getPoseAt(timestamp);
+			if (getTarget2dValues().isValid() && capturePose.isPresent()) {
 				for (LimelightHelpers.RawDetection rawDetection : getRawDetections()) {
 					if (neuralDetectionFilter.apply(rawDetection)) {
 						pipeline.getDetectedObjectType(rawDetection.classId()).ifPresent(objectType -> {
 							DetectedObjectObservation observation = ObjectDetectionMath.getDetectedObjectObservation(
-								robotRelativeCameraPose,
+								capturePose.get(),
 								objectType,
 								Angle2d.fromDegrees(rawDetection.txnc()),
 								Angle2d.fromDegrees(rawDetection.tync()),
-								getTarget2dTimestampSeconds(getTarget2dValues())
+								timestamp
 							);
 
 							if (doesObservationExist(observation)) {
@@ -107,20 +129,24 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		if (pipeline.isColorDetecting()) {
 			colorDetections.clear();
 
-			inputs.colorDetectionInputs().target2dValues = LimelightTarget2dValues.fromArray(LimelightHelpers.getT2DArray(name));
+			TimestampedDoubleArray frame = LimelightHelpers.getLimelightDoubleArrayEntry(name, "t2d").getAtomic();
+			inputs.colorDetectionInputs().target2dValues = LimelightTarget2dValues.fromArray(frame.value);
+			inputs.colorDetectionInputs().captureTimestampSeconds = getTarget2dValues().getCaptureTimestampSeconds(frame.timestamp);
 			inputs.colorDetectionInputs().rawTargets = LimelightHelpers.getRawTargets(name);
 			Logger.processInputs(logPath + "/colorDetectionInputs", inputs.colorDetectionInputs());
 
-			if (getTarget2dValues().isValid()) {
+			double timestamp = inputs.colorDetectionInputs().captureTimestampSeconds;
+			Optional<Pose3d> capturePose = mount.getPoseAt(timestamp);
+			if (getTarget2dValues().isValid() && capturePose.isPresent()) {
 				for (LimelightHelpers.RawTarget rawTarget : getRawTargets()) {
 					if (colorDetectionFilter.apply(rawTarget)) {
 						pipeline.getDetectedObjectType(0).ifPresent(objectType -> {
 							DetectedObjectObservation observation = ObjectDetectionMath.getDetectedObjectObservation(
-								robotRelativeCameraPose,
+								capturePose.get(),
 								objectType,
 								Angle2d.fromDegrees(rawTarget.txnc()),
 								Angle2d.fromDegrees(rawTarget.tync()),
-								getTarget2dTimestampSeconds(getTarget2dValues())
+								timestamp
 							);
 
 							if (doesObservationExist(observation)) {
@@ -136,7 +162,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 
 	public void updateMT1() {
 		if (pipeline.isUsingMT()) {
-			inputs.mt1Inputs().mtRawData = LimelightHelpers.getBotPoseEstimate_wpiBlue(name);
+			inputs.mt1Inputs().mtRawData = getMegaTagEstimate(false);
 			inputs.mt1Inputs().primaryTagPoseInCameraSpace = LimelightHelpers.getTargetPose3d_CameraSpace(name);
 			Logger.processInputs(logPath + "/mt1Inputs", inputs.mt1Inputs());
 
@@ -154,7 +180,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 
 	public void updateMT2() {
 		if (pipeline.isUsingMT()) {
-			inputs.mt2Inputs().mtRawData = LimelightHelpers.getBotPoseEstimate_wpiBlue_MegaTag2(name);
+			inputs.mt2Inputs().mtRawData = getMegaTagEstimate(true);
 			inputs.mt2Inputs().primaryTagPoseInCameraSpace = LimelightHelpers.getTargetPose3d_CameraSpace(name);
 			Logger.processInputs(logPath + "/mt2Inputs", inputs.mt2Inputs());
 
@@ -171,6 +197,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 	}
 
 	public void updateHardwareInputs() {
+		mount.update();
 		inputs.hardwareInputs().connected = LimelightHelpersAdditions.getIsConnected(name);
 		inputs.hardwareInputs().temperatureCelsius = LimelightHelpersAdditions.getTemperatureCelsius(name);
 		Logger.processInputs(logPath, inputs.hardwareInputs());
@@ -180,8 +207,18 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		return name;
 	}
 
+	public CameraType getCameraType() {
+		return mount.getType();
+	}
+
+	/** Returns the latest sample in Limelight calibration coordinates (forward, right, up). */
 	public Pose3d getRobotRelativeCameraPose() {
-		return robotRelativeCameraPose;
+		return mount.getCurrentPose();
+	}
+
+	/** Returns the calibration at the given robot timestamp, or empty outside a moving mount's recorded history. */
+	public Optional<Pose3d> getRobotRelativeCameraPoseAt(double timestampSeconds) {
+		return mount.getPoseAt(timestampSeconds);
 	}
 
 	@Override
@@ -244,13 +281,14 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 
 	@Override
 	public void setRobotOrientation(Rotation3d robotOrientation) {
+		Rotation3d referenceOrientation = mount.getReferenceOrientation(robotOrientation);
 		LimelightHelpers.SetRobotOrientation(
 			name,
-			Math.toDegrees(robotOrientation.getZ()),
+			Math.toDegrees(referenceOrientation.getZ()),
 			0,
-			Math.toDegrees(robotOrientation.getY()),
+			Math.toDegrees(referenceOrientation.getY()),
 			0,
-			Math.toDegrees(robotOrientation.getX()),
+			Math.toDegrees(referenceOrientation.getX()),
 			0
 		);
 	}
@@ -317,7 +355,35 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		return inputs.mt2Inputs().mtRawData;
 	}
 
-	private void setRobotRelativeCameraPose(Pose3d robotRelativeCameraPose) {
+	private LimelightHelpers.PoseEstimate getMegaTagEstimate(boolean isMegaTag2) {
+		String entry = isMegaTag2 ? "botpose_orb_wpiblue" : "botpose_wpiblue";
+		TimestampedDoubleArray frame = LimelightHelpers.getLimelightDoubleArrayEntry(name, entry).getAtomic();
+		LimelightHelpers.PoseEstimate estimate = LimelightHelpers.getBotPoseEstimate(frame, isMegaTag2);
+		if (mount.getType() == CameraType.STILL) {
+			return estimate;
+		}
+		if (estimate.tagCount() <= 0) {
+			return new LimelightHelpers.PoseEstimate();
+		}
+
+		Optional<Pose3d> robotPose = mount.getRobotPoseAt(LimelightHelpers.toPose3D(frame.value), estimate.timestampSeconds());
+		if (robotPose.isEmpty()) {
+			return new LimelightHelpers.PoseEstimate();
+		}
+		return new LimelightHelpers.PoseEstimate(
+			robotPose.get().toPose2d(),
+			estimate.timestampSeconds(),
+			estimate.latency(),
+			estimate.tagCount(),
+			estimate.tagSpan(),
+			estimate.avgTagDist(),
+			estimate.avgTagArea(),
+			estimate.rawFiducials(),
+			isMegaTag2
+		);
+	}
+
+	private void configureReferenceMount(Pose3d robotRelativeCameraPose) {
 		LimelightHelpers.setCameraPose_RobotSpace(
 			name,
 			robotRelativeCameraPose.getX(),
@@ -327,11 +393,6 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 			Math.toDegrees(robotRelativeCameraPose.getRotation().getY()),
 			Math.toDegrees(robotRelativeCameraPose.getRotation().getZ())
 		);
-	}
-
-	private static double getTarget2dTimestampSeconds(LimelightTarget2dValues target2dValues) {
-		return TimeUtil.getCurrentTimeSeconds()
-			- Conversions.milliSecondsToSeconds(target2dValues.targetLatencyMilliseconds() + target2dValues.captureLatencyMilliseconds());
 	}
 
 	private static boolean doesObservationExist(DetectedObjectObservation detectedObjectObservation) {

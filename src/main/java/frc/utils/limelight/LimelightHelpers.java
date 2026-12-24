@@ -856,7 +856,11 @@ public class LimelightHelpers {
 	private static PoseEstimate getBotPoseEstimate(String limelightName, String entryName, boolean isMegaTag2) {
 		DoubleArrayEntry poseEntry = LimelightHelpers.getLimelightDoubleArrayEntry(limelightName, entryName);
 
-		TimestampedDoubleArray tsValue = poseEntry.getAtomic();
+		return getBotPoseEstimate(poseEntry.getAtomic(), isMegaTag2);
+	}
+
+	/** Parses the same timestamped frame used for 3D mount compensation. */
+	public static PoseEstimate getBotPoseEstimate(TimestampedDoubleArray tsValue, boolean isMegaTag2) {
 		double[] poseArray = tsValue.value;
 		long timestamp = tsValue.timestamp;
 
