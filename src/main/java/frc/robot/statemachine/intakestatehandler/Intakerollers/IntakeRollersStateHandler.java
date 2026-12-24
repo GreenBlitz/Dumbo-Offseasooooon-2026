@@ -6,23 +6,23 @@ import frc.robot.subsystems.roller.Roller;
 
 public class IntakeRollersStateHandler extends StateHandler<IntakeRollersState> {
 
-    Roller rollers;
+	Roller rollers;
 
-    public IntakeRollersStateHandler(String logPath, IntakeRollersState startingState) {
-        super(logPath, startingState);
-    }
+	public IntakeRollersStateHandler(String logPath, IntakeRollersState startingState) {
+		super(logPath, startingState);
+	}
 
 
-    @Override
-    protected void runByState(IntakeRollersState state) {
-        if (currentState != newState){
-            setPower(state.getPower());
-            currentState = newState;
-        }
-    }
+	@Override
+	protected void runByState(IntakeRollersState state) {
+		if (currentState != wantedState) {
+			setPower(state.getPower());
+			currentState = wantedState;
+		}
+	}
 
-    private void setPower(double power){
-        CommandScheduler.getInstance().schedule(rollers.getCommandsBuilder().setPower(power));
-    }
+	private void setPower(double power) {
+		CommandScheduler.getInstance().schedule(rollers.getCommandsBuilder().setPower(power));
+	}
 
 }
