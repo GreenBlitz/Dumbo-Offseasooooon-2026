@@ -8,6 +8,7 @@ import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.RobotManager;
+import frc.robot.hardware.phoenix6.angleencoder.CANCoderEncoder;
 import frc.robot.imu.IMUWrapper;
 import frc.robot.hardware.phoenix6.BusChain;
 import frc.robot.poseestimator.IPoseEstimator;
@@ -15,7 +16,10 @@ import frc.robot.poseestimator.WPILibPoseEstimator.WPILibPoseEstimatorConstants;
 import frc.robot.poseestimator.WPILibPoseEstimator.WPILibPoseEstimatorWrapper;
 import frc.robot.subsystems.arm.Arm;
 import frc.robot.subsystems.constants.endeffector.EndEffectorConstants;
+import frc.robot.subsystems.arm.DynamicMotionMagicArm;
+import frc.robot.subsystems.constants.arm.ArmConstants;
 import frc.robot.subsystems.constants.pivot.PivotConstants;
+import frc.robot.subsystems.constants.pivotrollers.PivotRollersConstants;
 import frc.robot.subsystems.roller.Roller;
 import frc.robot.subsystems.swerve.Swerve;
 import frc.robot.subsystems.swerve.factories.constants.SwerveConstantsFactory;
@@ -43,7 +47,11 @@ public class Robot {
 
 	private final Swerve swerve;
 	private final Arm pivot;
+	private final DynamicMotionMagicArm arm;
+	private final Roller pivotRollers;
 	private final Roller endEffector;
+
+	private final CANCoderEncoder armCanCoder;
 
 	private final IMUWrapper imu;
 	private final IPoseEstimator poseEstimator;
@@ -64,8 +72,16 @@ public class Robot {
 		pivot.setPosition(PivotConstants.MINIMUM_POSITION);
 		BrakeStateManager.add(() -> pivot.setBrake(true), () -> pivot.setBrake(false));
 
+		this.pivotRollers = PivotRollersConstants.createPivotRollers();
+		BrakeStateManager.add(() -> pivotRollers.setBrake(true), () -> pivotRollers.setBrake(false));
+
 		this.endEffector = EndEffectorConstants.createEndEffector();
 		BrakeStateManager.add(() -> endEffector.setBrake(true), () -> endEffector.setBrake(false));
+
+		this.armCanCoder = ArmConstants.createArmCanCoder();
+		this.arm = ArmConstants.createArm(armCanCoder);
+		arm.setPosition(armCanCoder.getPosition());
+		BrakeStateManager.add(() -> arm.setBrake(true), () -> arm.setBrake(false));
 
 		this.poseEstimator = new WPILibPoseEstimatorWrapper(
 			WPILibPoseEstimatorConstants.WPILIB_POSEESTIMATOR_LOGPATH,
@@ -111,13 +127,16 @@ public class Robot {
 	public void updateSubsystems() {
 		swerve.update();
 		pivot.update();
+		pivotRollers.update();
 		endEffector.update();
+		arm.update();
 	}
 
 	public void periodic() {
 		BusChain.refreshAll();
 
 		imu.updateIMU();
+		armCanCoder.update();
 		updateSubsystems();
 		poseEstimator.updateOdometry(swerve.getAllOdometryData());
 
@@ -144,8 +163,16 @@ public class Robot {
 		return pivot;
 	}
 
+	public Roller getPivotRollers() {
+		return pivotRollers;
+	}
+
 	public Roller getEndEffector() {
 		return endEffector;
+	}
+
+	public DynamicMotionMagicArm getArm() {
+		return arm;
 	}
 
 	public List<Limelight> getLimelights() {
