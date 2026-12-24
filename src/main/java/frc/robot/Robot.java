@@ -16,6 +16,7 @@ import frc.robot.poseestimator.WPILibPoseEstimator.WPILibPoseEstimatorWrapper;
 import frc.robot.subsystems.arm.Arm;
 import frc.robot.subsystems.constants.endeffector.EndEffectorConstants;
 import frc.robot.subsystems.constants.pivot.PivotConstants;
+import frc.robot.subsystems.constants.pivotrollers.PivotRollersConstants;
 import frc.robot.subsystems.roller.Roller;
 import frc.robot.subsystems.swerve.Swerve;
 import frc.robot.subsystems.swerve.factories.constants.SwerveConstantsFactory;
@@ -43,6 +44,7 @@ public class Robot {
 
 	private final Swerve swerve;
 	private final Arm pivot;
+	private final Roller pivotRollers;
 	private final Roller endEffector;
 
 	private final IMUWrapper imu;
@@ -63,6 +65,9 @@ public class Robot {
 		this.pivot = PivotConstants.createPivot();
 		pivot.setPosition(PivotConstants.MINIMUM_POSITION);
 		BrakeStateManager.add(() -> pivot.setBrake(true), () -> pivot.setBrake(false));
+
+		this.pivotRollers = PivotRollersConstants.createPivotRollers();
+		BrakeStateManager.add(() -> pivotRollers.setBrake(true), () -> pivotRollers.setBrake(false));
 
 		this.endEffector = EndEffectorConstants.createEndEffector();
 		BrakeStateManager.add(() -> endEffector.setBrake(true), () -> endEffector.setBrake(false));
@@ -111,6 +116,7 @@ public class Robot {
 	public void updateSubsystems() {
 		swerve.update();
 		pivot.update();
+		pivotRollers.update();
 		endEffector.update();
 	}
 
@@ -142,6 +148,10 @@ public class Robot {
 
 	public Arm getPivot() {
 		return pivot;
+	}
+
+	public Roller getPivotRollers() {
+		return pivotRollers;
 	}
 
 	public Roller getEndEffector() {
