@@ -24,19 +24,20 @@ public class CameraPoseCalibration extends Command {
 
 	private final CameraPoseCalibrationInputsAutoLogged cameraPoseCalibrationInputs;
 
-	private double cameraRobotRelativeYawCosSum = 0, cameraRobotRelativeYawSinSum = 0;
-	private double cameraRobotRelativePitchCosSum = 0, cameraRobotRelativePitchSinSum = 0;
 	private double cameraRobotRelativeRollCosSum = 0, cameraRobotRelativeRollSinSum = 0;
+	private double cameraRobotRelativePitchCosSum = 0, cameraRobotRelativePitchSinSum = 0;
+	private double cameraRobotRelativeYawCosSum = 0, cameraRobotRelativeYawSinSum = 0;
 
 	private Translation3d robotRelativeCameraTranslationSum;
 	private Pose3d currentRobotRelativeCameraPose;
 
 	private int currentCycle;
+	private double[] previousCalibration;
 
 	/**
-	 * limelight is funny so we unaryMinus the solution's y-axis </br>
-	 * Important specifications: tag pose in the field (tagPoseFieldRelative) yaw must be 180 degrees, Y difference from the tag should be 0, the
-	 * robot's face that the camera is on should be facing the tag and parallel to it.
+	 * The resulting pose uses WPILib coordinates (forward, left, up). Important specifications: tag pose in the field (tagPoseFieldRelative) yaw
+	 * must be 180 degrees, Y difference from the tag should be 0, the robot's face that the camera is on should be facing the tag and parallel
+	 * to it.
 	 *
 	 * @param cameraName                      - name of the limelight in use
 	 * @param neededNumberOfCycles            - number of measurements decided by user
@@ -72,12 +73,20 @@ public class CameraPoseCalibration extends Command {
 
 		this.robotRelativeCameraTranslationSum = new Translation3d();
 		this.currentRobotRelativeCameraPose = new Pose3d();
-
-		LimelightHelpers.setCameraPose_RobotSpace(cameraName, 0, 0, 0, 0, 0, 0);
 	}
 
 	@Override
 	public void initialize() {
+		previousCalibration = LimelightHelpers.getLimelightNTDoubleArray(cameraName, "camerapose_robotspace_set");
+		if (previousCalibration.length != 6) {
+			previousCalibration = LimelightHelpers.getLimelightNTDoubleArray(cameraName, "camerapose_robotspace");
+		}
+		LimelightHelpers.setCameraPose_RobotSpace(cameraName, 0, 0, 0, 0, 0, 0);
+		currentCycle = 0;
+		robotRelativeCameraTranslationSum = Translation3d.kZero;
+		cameraRobotRelativeRollCosSum = cameraRobotRelativeRollSinSum = 0;
+		cameraRobotRelativePitchCosSum = cameraRobotRelativePitchSinSum = 0;
+		cameraRobotRelativeYawCosSum = cameraRobotRelativeYawSinSum = 0;
 		Logger.recordOutput(logPath + "/tag/tagPoseFieldRelative", tagPoseFieldRelative);
 		Logger.recordOutput(logPath + "/robot/robotPoseFieldRelative", expectedRobotPoseFieldRelative);
 	}
@@ -101,11 +110,17 @@ public class CameraPoseCalibration extends Command {
 
 	@Override
 	public void end(boolean interrupted) {
+		if (previousCalibration.length == 6) {
+			LimelightHelpers.setLimelightNTDoubleArray(cameraName, "camerapose_robotspace_set", previousCalibration);
+		}
+		if (interrupted || currentCycle == 0) {
+			return;
+		}
 		Translation3d finalRobotRelativeCameraTranslation = robotRelativeCameraTranslationSum.div(currentCycle);
 		Rotation3d finalRobotRelativeCameraRotation = new Rotation3d(
-			Math.atan2(cameraRobotRelativeYawSinSum / currentCycle, cameraRobotRelativeYawCosSum / currentCycle),
+			Math.atan2(cameraRobotRelativeRollSinSum / currentCycle, cameraRobotRelativeRollCosSum / currentCycle),
 			Math.atan2(cameraRobotRelativePitchSinSum / currentCycle, cameraRobotRelativePitchCosSum / currentCycle),
-			Math.atan2(cameraRobotRelativeRollSinSum / currentCycle, cameraRobotRelativeRollCosSum / currentCycle)
+			Math.atan2(cameraRobotRelativeYawSinSum / currentCycle, cameraRobotRelativeYawCosSum / currentCycle)
 		);
 
 		Pose3d averageCameraPoseFieldRelative = new Pose3d(finalRobotRelativeCameraTranslation, finalRobotRelativeCameraRotation);
@@ -117,12 +132,12 @@ public class CameraPoseCalibration extends Command {
 		return new Pose3d(
 			new Translation3d(
 				cameraPoseCalibrationInputs.cameraPoseFieldRelative.getX() - expectedRobotPoseFieldRelative.getX(),
-				-(cameraPoseCalibrationInputs.cameraPoseFieldRelative.getY() - expectedRobotPoseFieldRelative.getY()),
+				cameraPoseCalibrationInputs.cameraPoseFieldRelative.getY() - expectedRobotPoseFieldRelative.getY(),
 				cameraPoseCalibrationInputs.cameraPoseFieldRelative.getZ() - tagPoseFieldRelative.getZ() + tagCenterHeightFromGroundMeters
 			),
 			new Rotation3d(
 				cameraPoseCalibrationInputs.cameraPoseFieldRelative.getRotation().getX(),
-				-cameraPoseCalibrationInputs.cameraPoseFieldRelative.getRotation().getY(),
+				cameraPoseCalibrationInputs.cameraPoseFieldRelative.getRotation().getY(),
 				cameraPoseCalibrationInputs.cameraPoseFieldRelative.getRotation().getZ()
 					- expectedRobotPoseFieldRelative.getRotation().getRadians()
 			)
@@ -132,14 +147,14 @@ public class CameraPoseCalibration extends Command {
 	private void sumMeasurementsValues() {
 		robotRelativeCameraTranslationSum = robotRelativeCameraTranslationSum.plus(currentRobotRelativeCameraPose.getTranslation());
 
-		cameraRobotRelativeYawCosSum += Math.cos(currentRobotRelativeCameraPose.getRotation().getX());
-		cameraRobotRelativeYawSinSum += Math.sin(currentRobotRelativeCameraPose.getRotation().getX());
+		cameraRobotRelativeRollCosSum += Math.cos(currentRobotRelativeCameraPose.getRotation().getX());
+		cameraRobotRelativeRollSinSum += Math.sin(currentRobotRelativeCameraPose.getRotation().getX());
 
 		cameraRobotRelativePitchCosSum += Math.cos(currentRobotRelativeCameraPose.getRotation().getY());
 		cameraRobotRelativePitchSinSum += Math.sin(currentRobotRelativeCameraPose.getRotation().getY());
 
-		cameraRobotRelativeRollCosSum += Math.cos(currentRobotRelativeCameraPose.getRotation().getZ());
-		cameraRobotRelativeRollSinSum += Math.sin(currentRobotRelativeCameraPose.getRotation().getZ());
+		cameraRobotRelativeYawCosSum += Math.cos(currentRobotRelativeCameraPose.getRotation().getZ());
+		cameraRobotRelativeYawSinSum += Math.sin(currentRobotRelativeCameraPose.getRotation().getZ());
 	}
 
 }

@@ -25,25 +25,37 @@ public final class CameraMount {
 
 	private final List<Supplier<Pose3d>> links;
 	private final boolean moving;
+	private final Pose3d reference;
 
-	private CameraMount(List<Supplier<Pose3d>> links, boolean moving) {
+	private CameraMount(List<Supplier<Pose3d>> links, boolean moving, Pose3d reference) {
 		this.links = links;
 		this.moving = moving;
+		this.reference = reference;
 	}
 
 	public static CameraMount fixed(Pose3d robotRelativePose) {
-		return new CameraMount(List.of(() -> robotRelativePose), false);
+		return new CameraMount(List.of(() -> robotRelativePose), false, robotRelativePose);
 	}
 
 	/** Use a measured robot-relative pose directly, or extend it with more local transforms. */
 	public static CameraMount moving(Supplier<Pose3d> robotRelativePose) {
-		return new CameraMount(List.of(robotRelativePose), true);
+		return moving(Pose3d.kZero, robotRelativePose);
+	}
+
+	/** Provide a known nominal pose when the moving base has a fixed nonzero pitch or roll. */
+	public static CameraMount moving(Pose3d reference, Supplier<Pose3d> robotRelativePose) {
+		return new CameraMount(List.of(robotRelativePose), true, reference);
+	}
+
+	/** Fixed offsets with every supplied joint at identity. No sensors are read at construction. */
+	public Pose3d getReferencePose() {
+		return reference;
 	}
 
 	/** Append a constant offset in the current local frame, leaving the original path unchanged. */
 	public CameraMount then(Transform3d offset) {
 		Pose3d localPose = new Pose3d(offset.getTranslation(), offset.getRotation());
-		return append(() -> localPose, false);
+		return append(() -> localPose, moving, reference.transformBy(offset));
 	}
 
 	/** Append a measured motion, such as rotation about a pivot or travel along a rail. */
@@ -51,13 +63,13 @@ public final class CameraMount {
 		return append(() -> {
 			Transform3d transform = motion.get();
 			return new Pose3d(transform.getTranslation(), transform.getRotation());
-		}, true);
+		}, true, reference);
 	}
 
-	private CameraMount append(Supplier<Pose3d> link, boolean linkMoves) {
+	private CameraMount append(Supplier<Pose3d> link, boolean moving, Pose3d reference) {
 		List<Supplier<Pose3d>> path = new ArrayList<>(links);
 		path.add(link);
-		return new CameraMount(path, moving || linkMoves);
+		return new CameraMount(path, moving, reference);
 	}
 
 	public boolean isMoving() {

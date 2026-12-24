@@ -1,5 +1,6 @@
 package frc.robot.vision.cameras.limelight;
 
+import frc.utils.limelight.LimelightHelpers;
 import frc.utils.math.StandardDeviations2D;
 
 import java.util.function.Supplier;
@@ -17,7 +18,7 @@ public class LimelightStdDevCalculations {
 	) {
 		return () -> byExponentialTagDistanceDividedByPoweredVisibleTags(
 			limelight.getMT1RawData().tagCount(),
-			limelight.getMT1PrimaryTagPoseInCameraSpace().getTranslation().getNorm(),
+			distanceMeters(limelight.getMT1RawData()),
 			tagDistanceFactors,
 			stdDevFactors,
 			visibleTagsExponents,
@@ -30,11 +31,17 @@ public class LimelightStdDevCalculations {
 		StandardDeviations2D minStdDevs,
 		StandardDeviations2D stdDevFactors
 	) {
-		return () -> byPrimaryTagDistanceSquared(
-			limelight.getMT2PrimaryTagPoseInCameraSpace().getTranslation().getNorm(),
-			minStdDevs,
-			stdDevFactors
-		);
+		return () -> byPrimaryTagDistanceSquared(distanceMeters(limelight.getMT2RawData()), minStdDevs, stdDevFactors);
+	}
+
+	private static double distanceMeters(LimelightHelpers.PoseEstimate estimate) {
+		if (Double.isFinite(estimate.avgTagDist()) && estimate.avgTagDist() > 0) {
+			return estimate.avgTagDist();
+		}
+		if (estimate.rawFiducials().length > 0) {
+			return estimate.rawFiducials()[0].distToCamera();
+		}
+		return 0;
 	}
 
 	private static StandardDeviations2D byPrimaryTagDistanceSquared(
@@ -58,6 +65,9 @@ public class LimelightStdDevCalculations {
 		StandardDeviations2D visibleTagsExponents,
 		StandardDeviations2D stdDevAdditions
 	) {
+		if (numberOfVisibleTags <= 0) {
+			return DEFAULT_STD_DEVS;
+		}
 		return new StandardDeviations2D(
 			Math.exp(tagDistanceFactors.xStandardDeviations() * primaryTagDistanceFromCamera)
 				* stdDevFactors.xStandardDeviations()

@@ -6,6 +6,8 @@ import org.littletonrobotics.junction.AutoLog;
 @AutoLog
 public class LimelightHardwareInputs extends ConnectedInput {
 
+	public int pipelineIndex = -1;
+
 	public double temperatureCelsius = 0.0;
 
 }

@@ -10,7 +10,7 @@ import java.util.Optional;
 
 public class ObjectDetectionMath {
 
-	public static DetectedObjectObservation getDetectedObjectObservation(
+	public static Optional<DetectedObjectObservation> getDetectedObjectObservation(
 		Pose3d cameraPose,
 		DetectedObjectType objectType,
 		Angle2d objectToCrosshairYawOffset,
@@ -18,12 +18,10 @@ public class ObjectDetectionMath {
 		double timestampSeconds
 	) {
 		return projectToHeight(cameraPose, objectType.getCenterHeightFromFloorMeters(), objectToCrosshairYawOffset, objectToCrosshairPitchOffset)
-			.map(position -> new DetectedObjectObservation(objectType, position, timestampSeconds))
-			.orElseGet(DetectedObjectObservation::new);
+			.map(position -> new DetectedObjectObservation(objectType, position, timestampSeconds));
 	}
 
-	static Optional<Translation3d> projectToHeight(Pose3d cameraPose, double heightMeters, Angle2d yawOffset, Angle2d pitchOffset) {
-		Pose3d mount = LimelightMount.convertCoordinates(cameraPose);
+	static Optional<Translation3d> projectToHeight(Pose3d mount, double heightMeters, Angle2d yawOffset, Angle2d pitchOffset) {
 		// txnc is positive to the right. Rotate the entire viewing ray so a rolling or pitching mount moves both axes.
 		Translation3d ray = new Translation3d(1, -yawOffset.getTan(), pitchOffset.getTan()).rotateBy(mount.getRotation());
 		if (Math.abs(ray.getZ()) < 1e-9) {
