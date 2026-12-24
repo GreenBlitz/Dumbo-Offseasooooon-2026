@@ -7,8 +7,6 @@ import org.littletonrobotics.junction.AutoLog;
 @AutoLog
 public class ColorDetectionInputs {
 
-	public long publishTimestampMicros;
-
 	public LimelightTarget2dValues target2dValues = new LimelightTarget2dValues();
 
 	public LimelightHelpers.RawTarget[] rawTargets = new LimelightHelpers.RawTarget[0];

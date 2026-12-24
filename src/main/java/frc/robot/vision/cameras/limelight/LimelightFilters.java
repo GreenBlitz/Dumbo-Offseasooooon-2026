@@ -1,13 +1,14 @@
 package frc.robot.vision.cameras.limelight;
 
-import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Rectangle2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import frc.constants.field.Field;
+import frc.robot.vision.DetectedObjectType;
 import frc.utils.Filter;
 import frc.utils.angle2d.Angle2d;
 import frc.utils.math.ToleranceMath;
 
+import java.util.Arrays;
 import java.util.Optional;
 import java.util.function.DoubleSupplier;
 import java.util.function.Function;
@@ -22,14 +23,6 @@ public class LimelightFilters {
 		return Filter.nonFilteringFilter();
 	}
 
-	public static Filter mt1NearFloor(Limelight limelight, double maxHeightErrorMeters, Angle2d maxTilt) {
-		return () -> limelight.getMT1RobotPose3d().filter(pose -> {
-			var q = pose.getRotation().getQuaternion();
-			double upDot = 1 - 2 * (q.getX() * q.getX() + q.getY() * q.getY());
-			return Math.abs(pose.getZ()) <= maxHeightErrorMeters && upDot >= maxTilt.getCos();
-		}).isPresent();
-	}
-
 	public static Filter megaTag1Filter(
 		Limelight limelight,
 		Function<Double, Optional<Angle2d>> wantedYawAtTimestamp,
@@ -37,14 +30,18 @@ public class LimelightFilters {
 		double robotInFieldToleranceMeters,
 		Angle2d yawAtAngleTolerance
 	) {
-		return megaTagFilter(
-			limelight::getMT1RobotPose3d,
-			() -> limelight.getMT1RawData().timestampSeconds(),
-			wantedYawAtTimestamp,
-			isYawCalibrated,
-			robotInFieldToleranceMeters,
-			yawAtAngleTolerance
-		);
+		return MegaTagFilters.isRobotInField(() -> limelight.getMT1RobotPose().getTranslation(), robotInFieldToleranceMeters)
+			.and(
+				MegaTagFilters.doesYawExistAtTimestamp(() -> limelight.getMT1RawData().timestampSeconds(), wantedYawAtTimestamp)
+					.implies(
+						MegaTagFilters.isYawAtExpectedAngle(
+							() -> Angle2d.fromRotation2d(limelight.getMT1RobotPose().getRotation()),
+							() -> wantedYawAtTimestamp.apply(limelight.getMT1RawData().timestampSeconds()).get(),
+							isYawCalibrated,
+							yawAtAngleTolerance
+						)
+					)
+			);
 	}
 
 	public static Filter megaTag2Filter(
@@ -54,35 +51,58 @@ public class LimelightFilters {
 		double robotInFieldToleranceMeters,
 		Angle2d yawAtAngleTolerance
 	) {
-		return megaTagFilter(
-			limelight::getMT2RobotPose3d,
-			() -> limelight.getMT2RawData().timestampSeconds(),
-			wantedYawAtTimestamp,
-			isYawCalibrated,
-			robotInFieldToleranceMeters,
-			yawAtAngleTolerance
-		).and(() -> limelight.getMT2RobotPose3d().orElseThrow().getRotation().getZ() != 0);
+		return MegaTagFilters.isRobotInField(() -> limelight.getMT2RawData().pose().getTranslation(), robotInFieldToleranceMeters)
+			.and(
+				MegaTagFilters.doesYawExistAtTimestamp(() -> limelight.getMT2RawData().timestampSeconds(), wantedYawAtTimestamp)
+					.implies(
+						MegaTagFilters.isYawAtExpectedAngle(
+							() -> Angle2d.fromRotation2d(limelight.getMT2RawData().pose().getRotation()),
+							() -> wantedYawAtTimestamp.apply(limelight.getMT2RawData().timestampSeconds()).get(),
+							isYawCalibrated,
+							yawAtAngleTolerance
+						)
+					)
+			)
+			.and(MegaTagFilters.isYawNotZero(() -> Angle2d.fromRotation2d(limelight.getMT2RawData().pose().getRotation())));
 	}
 
-	private static Filter megaTagFilter(
-		Supplier<Optional<Pose3d>> poseSupplier,
-		DoubleSupplier timestamp,
-		Function<Double, Optional<Angle2d>> wantedYawAtTimestamp,
-		Supplier<Boolean> isYawCalibrated,
-		double fieldToleranceMeters,
-		Angle2d yawTolerance
-	) {
-		Rectangle2d field = new Rectangle2d(Translation2d.kZero, new Translation2d(Field.LENGTH_METERS, Field.WIDTH_METERS));
-		return () -> poseSupplier.get().filter(pose -> {
-			if (field.getDistance(pose.toPose2d().getTranslation()) >= fieldToleranceMeters) {
-				return false;
-			}
-			Angle2d yaw = Angle2d.fromRadians(pose.getRotation().getZ());
-			return !isYawCalibrated.get()
-				|| wantedYawAtTimestamp.apply(timestamp.getAsDouble())
-					.map(expected -> ToleranceMath.isNearWrapped(expected, yaw, yawTolerance))
-					.orElse(true);
-		}).isPresent();
+	private static class ObjectDetectionFilters {
+
+		private static Filter onlyTheseTypes(Supplier<String> objectNameSupplier, DetectedObjectType... types) {
+			return Filter.orAll(
+				Arrays.stream(types)
+					.map(objectType -> (Filter) () -> objectType.getName().equals(objectNameSupplier.get()))
+					.toArray(Filter[]::new)
+			);
+		}
+
+	}
+
+	private static class MegaTagFilters {
+
+		private static Filter doesYawExistAtTimestamp(DoubleSupplier timestamp, Function<Double, Optional<Angle2d>> getYawAtTimestamp) {
+			return () -> getYawAtTimestamp.apply(timestamp.getAsDouble()).isPresent();
+		}
+
+		private static Filter isYawAtExpectedAngle(
+			Supplier<Angle2d> cameraSuppliedRobotYaw,
+			Supplier<Angle2d> expectedYawSupplier,
+			Supplier<Boolean> isExpectedYawCalibrated,
+			Angle2d expectedYawTolerance
+		) {
+			return () -> !isExpectedYawCalibrated.get()
+				|| ToleranceMath.isNearWrapped(expectedYawSupplier.get(), cameraSuppliedRobotYaw.get(), expectedYawTolerance);
+		}
+
+		private static Filter isYawNotZero(Supplier<Angle2d> robotYaw) {
+			return () -> robotYaw.get().getRotations() != 0.0;
+		}
+
+		private static Filter isRobotInField(Supplier<Translation2d> robotTranslation, double toleranceMeters) {
+			Rectangle2d field = new Rectangle2d(new Translation2d(0, 0), new Translation2d(Field.LENGTH_METERS, Field.WIDTH_METERS));
+			return () -> field.getDistance(robotTranslation.get()) < toleranceMeters;
+		}
+
 	}
 
 }

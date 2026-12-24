@@ -1,7 +1,6 @@
 package frc.robot.vision.cameras.limelight;
 
 import frc.constants.MathConstants;
-import frc.utils.Conversions;
 import frc.utils.angle2d.Angle2d;
 
 public record LimelightTarget2dValues(
@@ -46,11 +45,6 @@ public record LimelightTarget2dValues(
 			0,
 			MathConstants.ZERO_DEGREES
 		);
-	}
-
-	public double getCaptureTimestampSeconds(long publishTimestampMicros) {
-		return Conversions.microSecondsToSeconds(publishTimestampMicros)
-			- Conversions.milliSecondsToSeconds(targetLatencyMilliseconds + captureLatencyMilliseconds);
 	}
 
 	public static LimelightTarget2dValues fromArray(double[] target2dArray) {
