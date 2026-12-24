@@ -8,7 +8,7 @@ import edu.wpi.first.math.geometry.Rotation3d;
 import edu.wpi.first.math.geometry.Transform3d;
 import edu.wpi.first.wpilibj.Timer;
 import edu.wpi.first.wpilibj.simulation.SimHooks;
-import frc.robot.vision.cameras.limelight.inputs.MTInputsAutoLogged;
+import frc.robot.vision.cameras.limelight.inputs.MovingMT1InputsAutoLogged;
 import frc.utils.angle2d.Angle2d;
 import frc.utils.limelight.LimelightHelpers;
 import org.littletonrobotics.junction.LogTable;
@@ -245,6 +245,35 @@ class LimelightTest {
 	}
 
 	@Test
+	void reselectingAprilTagsPreservesCaptureHistory() {
+		Limelight camera = new Limelight("limelight-same-pipeline", "Vision", () -> Pose3d.kZero, LimelightPipeline.APRIL_TAG);
+		connect(camera);
+		var entry = LimelightHelpers.getLimelightDoubleArrayEntry(camera.getName(), "botpose_wpiblue");
+		for (int i = 0; i < 10; i++) {
+			SimHooks.stepTiming(0.02);
+			camera.setPipeline(LimelightPipeline.APRIL_TAG);
+			entry.set(new double[] {2 + i * 0.01, 3, 0, 0, 0, 0, 10, 1, 0, 2, 1}, nowMicros());
+			camera.updateMT1();
+			assertTrue(camera.getIndependentRobotPose().isPresent());
+		}
+	}
+
+	@Test
+	void negativeLatencyCannotBlockTheNextValidFrame() {
+		Limelight camera = new Limelight("limelight-bad-latency", "Vision", () -> Pose3d.kZero, LimelightPipeline.APRIL_TAG);
+		connect(camera);
+		var entry = LimelightHelpers.getLimelightDoubleArrayEntry(camera.getName(), "botpose_wpiblue");
+		SimHooks.stepTiming(0.02);
+		entry.set(new double[] {8, 3, 0, 0, 0, 0, -110, 1, 0, 2, 1}, nowMicros());
+		camera.updateMT1();
+		assertTrue(camera.getIndependentRobotPose().isEmpty());
+		SimHooks.stepTiming(0.02);
+		entry.set(new double[] {2, 3, 0, 0, 0, 0, 10, 1, 0, 2, 1}, nowMicros());
+		camera.updateMT1();
+		assertEquals(2, camera.getIndependentRobotPose().orElseThrow().robotPose().getX(), 1e-9);
+	}
+
+	@Test
 	void pipelineChangeDiscardsFramesWaitingForMountHistory() {
 		Limelight camera = new Limelight("limelight-pending-reset", "Vision", () -> Pose3d.kZero, LimelightPipeline.APRIL_TAG);
 		connect(camera);
@@ -260,37 +289,27 @@ class LimelightTest {
 	}
 
 	@Test
-	void firstConnectionRejectsCachedAndInFlightFramesForBothMegaTagStreams() {
+	void movingCameraRejectsFramesCapturedBeforeTheFirstSample() {
 		String name = "limelight-before-connect";
-		var mt1 = LimelightHelpers.getLimelightDoubleArrayEntry(name, "botpose_wpiblue");
-		var mt2 = LimelightHelpers.getLimelightDoubleArrayEntry(name, "botpose_orb_wpiblue");
+		var entry = LimelightHelpers.getLimelightDoubleArrayEntry(name, "botpose_wpiblue");
 		double[] frame = {2, 3, 0, 0, 0, 15, 30, 1, 0, 2, 1};
-		mt1.set(frame, nowMicros() - 80_000);
-		mt2.set(frame, nowMicros() - 80_000);
-		Limelight camera = new Limelight(name, "Vision", new Pose3d(0.3, 0, 0.5, Rotation3d.kZero), LimelightPipeline.APRIL_TAG);
+		entry.set(frame, nowMicros() - 80_000);
+		Limelight camera = new Limelight(name, "Vision", () -> Pose3d.kZero, LimelightPipeline.APRIL_TAG);
 		connect(camera);
 		camera.updateMT1();
-		camera.updateMT2();
 		assertTrue(camera.getIndependentRobotPose().isEmpty());
-		assertTrue(camera.getOrientationRequiringRobotPose().isEmpty());
 
 		SimHooks.stepTiming(0.02);
 		frame[0] = 2.1;
-		mt1.set(frame, nowMicros());
-		mt2.set(frame, nowMicros());
+		entry.set(frame, nowMicros());
 		camera.updateMT1();
-		camera.updateMT2();
 		assertTrue(camera.getIndependentRobotPose().isEmpty());
-		assertTrue(camera.getOrientationRequiringRobotPose().isEmpty());
 
 		SimHooks.stepTiming(0.02);
 		frame[0] = 2.2;
-		mt1.set(frame, nowMicros());
-		mt2.set(frame, nowMicros());
+		entry.set(frame, nowMicros());
 		camera.updateMT1();
-		camera.updateMT2();
 		assertTrue(camera.getIndependentRobotPose().isPresent());
-		assertTrue(camera.getOrientationRequiringRobotPose().isPresent());
 	}
 
 	@Test
@@ -333,88 +352,45 @@ class LimelightTest {
 	}
 
 	@Test
-	void fixedCameraConsumesEachMegaTagStreamOnceAndSendsOrientation() {
+	void fixedCameraRetainsMT1AcrossHardwareAndMT2Updates() {
 		Limelight camera = new Limelight("limelight-streams", "Vision", Pose3d.kZero, LimelightPipeline.APRIL_TAG);
 		connect(camera);
-		SimHooks.stepTiming(0.02);
 		camera.setRobotOrientation(new Rotation3d(0, 0, Math.PI / 4));
 		assertArrayEquals(new double[] {45, 0, 0, 0, 0, 0},
 			LimelightHelpers.getLimelightNTDoubleArray(camera.getName(), "robot_orientation_set"), 1e-9);
 		double[] frame = {2, 3, 0, 0, 0, 45, 10, 1, 0, 2, 1};
-		long published = nowMicros();
-		var entry = LimelightHelpers.getLimelightDoubleArrayEntry(camera.getName(), "botpose_wpiblue");
-		entry.set(frame, published);
-		LimelightHelpers.getLimelightDoubleArrayEntry(camera.getName(), "botpose_orb_wpiblue").set(frame, published);
+		LimelightHelpers.getLimelightDoubleArrayEntry(camera.getName(), "botpose_wpiblue").set(frame, nowMicros());
+		LimelightHelpers.getLimelightDoubleArrayEntry(camera.getName(), "botpose_orb_wpiblue").set(frame, nowMicros());
 		camera.updateMT1();
+		var first = camera.getIndependentRobotPose().orElseThrow();
+
+		SimHooks.stepTiming(0.02);
+		camera.updateHardwareInputs();
 		camera.updateMT2();
-		assertTrue(camera.getIndependentRobotPose().isPresent());
+		assertEquals(first, camera.getIndependentRobotPose().orElseThrow());
 		assertTrue(camera.getOrientationRequiringRobotPose().isPresent());
-
-		SimHooks.stepTiming(0.02);
-		camera.updateMT1();
-		camera.updateMT2();
-		assertTrue(camera.getIndependentRobotPose().isEmpty());
-		assertTrue(camera.getOrientationRequiringRobotPose().isEmpty());
-		// NetworkTables suppresses identical payloads. Vary X so only timestamps determine freshness.
-		frame[0] = 1.9;
-		entry.set(frame, published - 1);
-		camera.updateMT1();
-		assertTrue(camera.getIndependentRobotPose().isEmpty());
-		frame[0] += 0.01;
-		entry.set(frame, nowMicros());
-		camera.updateMT1();
-		assertTrue(camera.getIndependentRobotPose().isPresent());
 	}
 
 	@Test
-	void pipelineChangeRejectsCachedAndInFlightFrames() {
-		Limelight camera = new Limelight("limelight-pipeline", "Vision", Pose3d.kZero, LimelightPipeline.APRIL_TAG);
+	void movingCameraRestartsHistoryAndCalibrationOnReconnect() {
+		Limelight camera = new Limelight("limelight-reboot", "Vision", () -> new Pose3d(0.2, 0, 0, Rotation3d.kZero), LimelightPipeline.APRIL_TAG);
 		connect(camera);
-		SimHooks.stepTiming(0.04);
-		double[] frame = {2, 3, 0, 0, 0, 10, 30, 1, 0, 2, 1};
-		var entry = LimelightHelpers.getLimelightDoubleArrayEntry(camera.getName(), "botpose_wpiblue");
-		frame[0] += 0.01;
-		entry.set(frame, nowMicros());
-		camera.updateMT1();
-		assertTrue(camera.getIndependentRobotPose().isPresent());
-		camera.setPipeline(LimelightPipeline.COLOR_DETECTION);
-		assertTrue(camera.getIndependentRobotPose().isEmpty());
+		LimelightHelpers.getLimelightNTTableEntry(camera.getName(), "getpipe").unpublish();
 		SimHooks.stepTiming(0.02);
-		camera.setPipeline(LimelightPipeline.APRIL_TAG);
-		camera.updateMT1();
-		assertTrue(camera.getIndependentRobotPose().isEmpty());
-		SimHooks.stepTiming(0.02);
-		frame[0] += 0.01;
-		entry.set(frame, nowMicros());
-		camera.updateMT1();
-		assertTrue(camera.getIndependentRobotPose().isEmpty());
-		SimHooks.stepTiming(0.02);
-		frame[0] += 0.01;
-		entry.set(frame, nowMicros());
-		camera.updateMT1();
-		assertTrue(camera.getIndependentRobotPose().isPresent());
-	}
-
-	@Test
-	void disconnectRejectsFreshAndCachedFramesAndReconnectRestoresReference() {
-		Pose3d reference = new Pose3d(0.2, 0.1, 0.5, new Rotation3d(0.1, 0.3, -0.4));
-		Limelight camera = new Limelight("limelight-reboot", "Vision", reference, LimelightPipeline.APRIL_TAG);
-		connect(camera);
-		double[] expected = {0.2, 0.1, 0.5, Math.toDegrees(0.1), Math.toDegrees(0.3), Math.toDegrees(-0.4)};
-		assertArrayEquals(expected, publishedPose(camera), 1e-9);
-		SimHooks.stepTiming(0.6);
 		double[] frame = {2, 3, 0, 0, 0, 10, 10, 1, 0, 2, 1};
 		var entry = LimelightHelpers.getLimelightDoubleArrayEntry(camera.getName(), "botpose_wpiblue");
-		frame[0] += 0.01;
 		entry.set(frame, nowMicros());
 		camera.updateMT1();
 		assertTrue(camera.getIndependentRobotPose().isEmpty());
-		LimelightHelpers.setCameraPose_RobotSpace(camera.getName(), 0, 0, 0, 0, 0, 0);
+
+		LimelightHelpers.setCameraPose_RobotSpace(camera.getName(), 1, 2, 3, 0, 0, 0);
 		SimHooks.stepTiming(0.02);
-		LimelightHelpers.setLimelightNTDouble(camera.getName(), "hb", 1);
+		connect(camera);
 		camera.updateMT1();
 		assertTrue(camera.getIndependentRobotPose().isEmpty());
-		assertArrayEquals(expected, publishedPose(camera), 1e-9);
+		assertArrayEquals(new double[6], publishedPose(camera), 1e-9);
+		assertTrue(camera.getRobotRelativeCameraPoseAt(Timer.getTimestamp() - 0.01).isEmpty());
+
 		SimHooks.stepTiming(0.02);
 		frame[0] += 0.01;
 		entry.set(frame, nowMicros());
@@ -425,20 +401,20 @@ class LimelightTest {
 	@Test
 	void replayRetainsRaw3DPoseAndCaptureTime() {
 		double[] frame = {2, 3, 0.7, 12, -15, 22, 20, 1, 0, 2, 1, 4, 0, 0, 0, 2, 3, 0.1};
-		MTInputsAutoLogged live = new MTInputsAutoLogged();
+		MovingMT1InputsAutoLogged live = new MovingMT1InputsAutoLogged();
 		LimelightHelpers.getLimelightDoubleArrayEntry("limelight-replay", "botpose_wpiblue").set(frame, 1_040_000);
-		live.read("limelight-replay", false);
+		live.read("limelight-replay");
 		LogTable table = new LogTable(1_050_000);
 		live.toLog(table);
-		MTInputsAutoLogged replay = new MTInputsAutoLogged();
+		MovingMT1InputsAutoLogged replay = new MovingMT1InputsAutoLogged();
 		replay.fromLog(table);
 		assertEquals(1_040_000, replay.publishTimestampMicros);
-		assertEquals(1, replay.getEstimate(false).tagCount());
-		assertEquals(4, replay.getEstimate(false).rawFiducials()[0].id());
+		assertEquals(1, replay.getEstimate().tagCount());
+		assertEquals(4, replay.getEstimate().rawFiducials()[0].id());
 		assertEquals(0.7, replay.getRawPose().getZ());
 		assertEquals(Math.toRadians(12), replay.getRawPose().getRotation().getX(), 1e-9);
 		assertEquals(Math.toRadians(-15), replay.getRawPose().getRotation().getY(), 1e-9);
-		assertEquals(1.02, replay.getEstimate(false).timestampSeconds(), 1e-9);
+		assertEquals(1.02, replay.getEstimate().timestampSeconds(), 1e-9);
 		assertEquals(live.getRawPose(), replay.getRawPose());
 	}
 
