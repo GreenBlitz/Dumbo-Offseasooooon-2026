@@ -17,7 +17,9 @@ import frc.robot.poseestimator.IPoseEstimator;
 import frc.robot.poseestimator.WPILibPoseEstimator.WPILibPoseEstimatorConstants;
 import frc.robot.poseestimator.WPILibPoseEstimator.WPILibPoseEstimatorWrapper;
 import frc.robot.subsystems.arm.Arm;
+import frc.robot.subsystems.constants.endeffector.EndEffectorConstants;
 import frc.robot.subsystems.constants.pivot.PivotConstants;
+import frc.robot.subsystems.roller.Roller;
 import frc.robot.subsystems.swerve.Swerve;
 import frc.robot.subsystems.swerve.factories.constants.SwerveConstantsFactory;
 import frc.robot.imu.factories.IMUFactory;
@@ -45,6 +47,7 @@ public class Robot {
 
 	private final Swerve swerve;
 	private final Arm pivot;
+	private final Roller endEffector;
 
 	private final IMUWrapper imu;
 	private final IPoseEstimator poseEstimator;
@@ -68,6 +71,9 @@ public class Robot {
 		this.pivot = PivotConstants.createPivot();
 		pivot.setPosition(PivotConstants.MINIMUM_POSITION);
 		BrakeStateManager.add(() -> pivot.setBrake(true), () -> pivot.setBrake(false));
+
+		this.endEffector = EndEffectorConstants.createEndEffector();
+		BrakeStateManager.add(() -> endEffector.setBrake(true), () -> endEffector.setBrake(false));
 
 		this.poseEstimator = new WPILibPoseEstimatorWrapper(
 			WPILibPoseEstimatorConstants.WPILIB_POSEESTIMATOR_LOGPATH,
@@ -139,6 +145,7 @@ public class Robot {
 	public void updateSubsystems() {
 		swerve.update();
 		pivot.update();
+		endEffector.update();
 	}
 
 	public void periodic() {
@@ -177,6 +184,14 @@ public class Robot {
 
 	public Swerve getSwerve() {
 		return swerve;
+	}
+
+	public Arm getPivot() {
+		return pivot;
+	}
+
+	public Roller getEndEffector() {
+		return endEffector;
 	}
 
 	public List<Limelight> getLimelights() {
