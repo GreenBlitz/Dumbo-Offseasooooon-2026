@@ -9,9 +9,6 @@ import frc.robot.hardware.interfaces.IAngleEncoder;
 import frc.robot.hardware.phoenix6.Phoenix6DeviceID;
 import frc.robot.hardware.phoenix6.Phoenix6Util;
 import frc.robot.hardware.phoenix6.angleencoder.CANCoderEncoder;
-import frc.robot.hardware.phoenix6.signal.Phoenix6SignalBuilder;
-import frc.robot.subsystems.swerve.module.records.EncoderSignals;
-import frc.utils.AngleUnit;
 import frc.utils.alerts.Alert;
 
 class CANCoderEncoderBuilder {
@@ -45,18 +42,7 @@ class CANCoderEncoderBuilder {
 			new Alert(Alert.AlertType.ERROR, logPath + "ConfigurationFailAt", true).report();
 		}
 
-		return new CANCoderEncoder(logPath, cancoder, encoderDeviceID.busChain());
-	}
-
-	static EncoderSignals buildSignals(CANCoderEncoder encoder) {
-		return new EncoderSignals(
-			Phoenix6SignalBuilder.buildAngleSignal(
-				encoder.getDevice().getPosition(),
-				RobotConstants.DEFAULT_SIGNALS_FREQUENCY_HERTZ,
-				AngleUnit.ROTATIONS,
-				encoder.getBusChain()
-			)
-		);
+		return new CANCoderEncoder(logPath, cancoder, RobotConstants.DEFAULT_SIGNALS_FREQUENCY_HERTZ, encoderDeviceID.busChain());
 	}
 
 }
