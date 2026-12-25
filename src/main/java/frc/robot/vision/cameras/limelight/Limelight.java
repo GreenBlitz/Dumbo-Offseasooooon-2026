@@ -231,12 +231,11 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 
 		double now = Conversions.microSecondsToSeconds(sampleMicros);
 		boolean pendingReady = pendingMT1 != null && lastCaptureSeconds <= now;
-		var estimate = movingInputs.getEstimate();
 		var lensPose = movingInputs.getRawPose();
-		double capture = estimate.timestampSeconds();
+		double capture = movingInputs.getCaptureTimestampSeconds();
 		boolean fresh = movingInputs.publishTimestampMicros > lastPublishMicros
-			&& estimate.tagCount() > 0
-			&& estimate.latency() >= 0
+			&& movingInputs.getTagCount() > 0
+			&& movingInputs.getLatencyMillis() >= 0
 			&& Double.isFinite(capture)
 			&& capture > lastCaptureSeconds
 			&& isFinite(lensPose);
@@ -252,25 +251,15 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		} else if (pendingReady) {
 			frame = pendingMT1;
 			pendingMT1 = fresh ? movingInputs.clone() : null;
-			estimate = frame.getEstimate();
+			capture = frame.getCaptureTimestampSeconds();
 			lensPose = frame.getRawPose();
 		} else if (fresh) {
 			pendingMT1 = movingInputs.clone();
 			return false;
 		}
-		var robotPose = pendingReady || fresh ? compensateMovingMT1Pose(lensPose, estimate.timestampSeconds()) : Optional.<Pose2d>empty();
+		var robotPose = pendingReady || fresh ? compensateMovingMT1Pose(lensPose, capture) : Optional.<Pose2d>empty();
 		// Keep the lens frame in movingInputs. MT1 consumers expect an unfiltered robot pose.
-		inputs.mt1Inputs().mtRawData = new LimelightHelpers.PoseEstimate(
-			robotPose.orElse(Pose2d.kZero),
-			estimate.timestampSeconds(),
-			estimate.latency(),
-			estimate.tagCount(),
-			estimate.tagSpan(),
-			estimate.avgTagDist(),
-			estimate.avgTagArea(),
-			estimate.rawFiducials(),
-			estimate.isMegaTag2()
-		);
+		inputs.mt1Inputs().mtRawData = frame.getEstimate(robotPose.orElse(Pose2d.kZero));
 		inputs.mt1Inputs().primaryTagPoseInCameraSpace = frame.primaryTagPoseInCameraSpace;
 		return robotPose.isPresent();
 	}
