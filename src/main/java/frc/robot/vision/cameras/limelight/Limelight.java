@@ -20,6 +20,7 @@ import org.littletonrobotics.junction.Logger;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -35,6 +36,8 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 	private final String logPath;
 	private final CameraType cameraType;
 	private final Supplier<Pose3d> cameraPoseSupplier;
+	private final Pose3d initialCameraPose;
+	private double firstMeasuredSeconds = Double.POSITIVE_INFINITY;
 	private Pose3d robotRelativeCameraPose;
 	private final TimeInterpolatableBuffer<Pose3d> poseHistory;
 	private final MovingMT1InputsAutoLogged movingInputs;
@@ -63,17 +66,34 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 
 	/** Fixed cameras keep the existing Limelight calibration convention (right-positive Y, upward-positive pitch). */
 	public Limelight(String name, String logPathPrefix, Pose3d robotRelativeCameraPose, LimelightPipeline pipeline) {
-		this(name, logPathPrefix, () -> robotRelativeCameraPose, CameraType.STILL, pipeline);
+		this(name, logPathPrefix, robotRelativeCameraPose, null, CameraType.STILL, pipeline);
 	}
 
-	/** Supply the measured robot-to-camera pose in WPILib coordinates (forward, left, up). Sampled after subsystem refresh. */
-	public Limelight(String name, String logPathPrefix, Supplier<Pose3d> cameraPoseSupplier, LimelightPipeline pipeline) {
-		this(name, logPathPrefix, cameraPoseSupplier, CameraType.MOVING, pipeline);
+	/**
+	 * Configure the known starting pose once in WPILib coordinates (forward, left, up). The mechanism must stay there until the supplier returns
+	 * its first measured pose in the same coordinates. Return null while waiting for feedback.
+	 */
+	public Limelight(
+		String name,
+		String logPathPrefix,
+		Pose3d initialCameraPose,
+		Supplier<Pose3d> cameraPoseSupplier,
+		LimelightPipeline pipeline
+	) {
+		this(
+			name,
+			logPathPrefix,
+			initialCameraPose,
+			Objects.requireNonNull(cameraPoseSupplier, "cameraPoseSupplier"),
+			CameraType.MOVING,
+			pipeline
+		);
 	}
 
 	private Limelight(
 		String name,
 		String logPathPrefix,
+		Pose3d initialCameraPose,
 		Supplier<Pose3d> cameraPoseSupplier,
 		CameraType cameraType,
 		LimelightPipeline pipeline
@@ -83,11 +103,15 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 
 		this.cameraType = cameraType;
 		this.cameraPoseSupplier = cameraPoseSupplier;
+		this.initialCameraPose = Objects.requireNonNull(initialCameraPose, "initialCameraPose");
+		if (cameraType == CameraType.MOVING && !isFinite(initialCameraPose)) {
+			throw new IllegalArgumentException("Moving camera calibration must be finite");
+		}
+		this.robotRelativeCameraPose = initialCameraPose;
 		// With identity calibration MT1 reports the field pose of the lens. Only the robot applies the moving offset.
-		this.robotRelativeCameraPose = cameraType == CameraType.STILL ? cameraPoseSupplier.get() : Pose3d.kZero;
+		setRobotRelativeCameraPose(cameraType == CameraType.STILL ? robotRelativeCameraPose : Pose3d.kZero);
 		this.poseHistory = cameraType == CameraType.MOVING ? TimeInterpolatableBuffer.createBuffer(2.0) : null;
 		this.movingInputs = cameraType == CameraType.MOVING ? new MovingMT1InputsAutoLogged() : null;
-		setRobotRelativeCameraPose(robotRelativeCameraPose);
 
 		this.neuralDetections = new ArrayList<>();
 		this.colorDetections = new ArrayList<>();
@@ -292,14 +316,20 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		}
 		sampleMicros = cycle;
 		mt1PoseObservation = null;
-		Pose3d sample = cameraPoseSupplier.get();
+		double sampleSeconds = Conversions.microSecondsToSeconds(cycle);
+		Pose3d measured = cameraPoseSupplier.get();
+		boolean starting = firstMeasuredSeconds == Double.POSITIVE_INFINITY;
+		Pose3d sample = starting && measured == null ? initialCameraPose : measured;
 		if (sample == null || !isFinite(sample)) {
 			// Never interpolate across missing mechanism feedback.
 			poseHistory.clear();
 			return;
 		}
+		if (starting && measured != null) {
+			firstMeasuredSeconds = sampleSeconds;
+		}
 		robotRelativeCameraPose = sample;
-		poseHistory.addSample(Conversions.microSecondsToSeconds(cycle), sample);
+		poseHistory.addSample(sampleSeconds, sample);
 		Logger.recordOutput(logPath + "/robotRelativeCameraPose", sample);
 	}
 
@@ -337,6 +367,10 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		var samples = poseHistory.getInternalBuffer();
 		if (samples.isEmpty() || timestampSeconds < samples.firstKey() || timestampSeconds > samples.lastKey()) {
 			return Optional.empty();
+		}
+		// A delayed frame captured before feedback began must not interpolate toward the first measurement.
+		if (timestampSeconds < firstMeasuredSeconds) {
+			return Optional.of(initialCameraPose);
 		}
 		return poseHistory.getSample(timestampSeconds);
 	}
