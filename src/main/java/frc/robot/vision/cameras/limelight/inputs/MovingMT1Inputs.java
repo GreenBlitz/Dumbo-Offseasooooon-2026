@@ -1,7 +1,6 @@
 package frc.robot.vision.cameras.limelight.inputs;
 
 import edu.wpi.first.math.geometry.Pose3d;
-import edu.wpi.first.networktables.TimestampedDoubleArray;
 import frc.utils.limelight.LimelightHelpers;
 import org.littletonrobotics.junction.AutoLog;
 
@@ -21,7 +20,7 @@ public class MovingMT1Inputs {
 	}
 
 	public LimelightHelpers.PoseEstimate getEstimate() {
-		return LimelightHelpers.getBotPoseEstimate(new TimestampedDoubleArray(publishTimestampMicros, 0, botPose), false);
+		return LimelightHelpers.getMovingMT1PoseEstimate(botPose, publishTimestampMicros);
 	}
 
 	public Pose3d getRawPose() {

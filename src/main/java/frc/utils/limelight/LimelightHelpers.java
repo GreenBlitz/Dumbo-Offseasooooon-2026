@@ -856,28 +856,30 @@ public class LimelightHelpers {
 	private static PoseEstimate getBotPoseEstimate(String limelightName, String entryName, boolean isMegaTag2) {
 		DoubleArrayEntry poseEntry = LimelightHelpers.getLimelightDoubleArrayEntry(limelightName, entryName);
 
-		return getBotPoseEstimate(poseEntry.getAtomic(), isMegaTag2);
+		TimestampedDoubleArray frame = poseEntry.getAtomic();
+		double latency = extractArrayEntry(frame.value, 6);
+		double adjustedTimestamp = (frame.timestamp / 1000000.0) - (latency / 1000.0);
+		return parseBotPoseEstimate(frame.value, adjustedTimestamp, latency, isMegaTag2);
 	}
 
-	/** Parses the same timestamped frame used for 3D mount compensation. */
-	public static PoseEstimate getBotPoseEstimate(TimestampedDoubleArray tsValue, boolean isMegaTag2) {
-		double[] poseArray = tsValue.value;
-		long timestamp = tsValue.timestamp;
+	/** Subtract latency in the mount clock's units before converting the capture time to seconds. */
+	public static PoseEstimate getMovingMT1PoseEstimate(double[] poseArray, long publishTimestampMicros) {
+		double latencyMillis = extractArrayEntry(poseArray, 6);
+		double captureSeconds = (publishTimestampMicros - latencyMillis * 1000.0) / 1000000.0;
+		return parseBotPoseEstimate(poseArray, captureSeconds, latencyMillis, false);
+	}
 
+	private static PoseEstimate parseBotPoseEstimate(double[] poseArray, double adjustedTimestamp, double latency, boolean isMegaTag2) {
 		if (poseArray.length == 0) {
 			// Handle the case where no data is available
 			return new PoseEstimate();
 		}
 
 		var pose = toPose2D(poseArray);
-		double latency = extractArrayEntry(poseArray, 6);
 		int tagCount = (int) extractArrayEntry(poseArray, 7);
 		double tagSpan = extractArrayEntry(poseArray, 8);
 		double tagDist = extractArrayEntry(poseArray, 9);
 		double tagArea = extractArrayEntry(poseArray, 10);
-
-		// Convert server timestamp from microseconds to seconds and adjust for latency
-		double adjustedTimestamp = (timestamp / 1000000.0) - (latency / 1000.0);
 
 		int valsPerFiducial = 7;
 		int expectedTotalVals = 11 + valsPerFiducial * tagCount;

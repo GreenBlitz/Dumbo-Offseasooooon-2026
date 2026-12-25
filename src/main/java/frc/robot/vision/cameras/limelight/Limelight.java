@@ -216,11 +216,6 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		}
 	}
 
-	private static double movingCaptureSeconds(LimelightHelpers.PoseEstimate estimate) {
-		// Match the mount clock's microsecond precision after subtracting camera latency.
-		return Conversions.microSecondsToSeconds(Math.rint(estimate.timestampSeconds() * 1e6));
-	}
-
 	private void updateMovingMT1() {
 		if (sampleMicros != Logger.getTimestamp()) {
 			updateHardwareInputs();
@@ -230,7 +225,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		if (lensPose.isEmpty()) {
 			return;
 		}
-		double capture = movingCaptureSeconds(getMT1RawData());
+		double capture = getMT1RawData().timestampSeconds();
 		var mount = getRobotRelativeCameraPoseAt(capture);
 		if (mount.isEmpty()) {
 			return;
@@ -255,7 +250,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		boolean pendingReady = pendingMT1 != null && lastCaptureSeconds <= now;
 		var estimate = movingInputs.getEstimate();
 		var lensPose = movingInputs.getRawPose();
-		double capture = movingCaptureSeconds(estimate);
+		double capture = estimate.timestampSeconds();
 		boolean fresh = movingInputs.publishTimestampMicros > lastPublishMicros
 			&& estimate.tagCount() > 0
 			&& estimate.latency() >= 0
