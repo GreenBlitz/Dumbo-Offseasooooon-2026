@@ -12,6 +12,8 @@ import frc.robot.vision.interfaces.IndependentRobotPoseSupplier;
 import frc.utils.Conversions;
 import frc.utils.angle2d.Angle2d;
 import frc.utils.limelight.LimelightHelpers;
+import frc.utils.limelight.LimelightHelpers.PoseEstimate;
+import frc.utils.limelight.LimelightHelpers.RawFiducial;
 import frc.utils.Filter;
 import frc.utils.limelight.LimelightHelpersAdditions;
 import frc.utils.math.StandardDeviations2D;
@@ -32,6 +34,11 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		STILL
 	}
 
+	private static final int MT1_LATENCY_INDEX = 6;
+	private static final int MT1_TAG_COUNT_INDEX = 7;
+	private static final int MT1_HEADER_SIZE = 11;
+	private static final int FIDUCIAL_SIZE = 7;
+
 	private final String name;
 	private final String logPath;
 	private final CameraType cameraType;
@@ -41,7 +48,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 	private Pose3d robotRelativeCameraPose;
 	private final TimeInterpolatableBuffer<Pose3d> poseHistory;
 	private final MovingMT1InputsAutoLogged movingInputs;
-	private MovingMT1Frame pendingMT1;
+	private MovingMT1InputsAutoLogged pendingMT1;
 	private long sampleMicros = -1;
 	private long lastPublishMicros;
 	private double lastCaptureSeconds;
@@ -233,41 +240,82 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		}
 
 		double now = Conversions.microSecondsToSeconds(sampleMicros);
-		var latest = MovingMT1Frame.fromInputs(movingInputs);
-		boolean pendingReady = pendingMT1 != null && pendingMT1.timestampSeconds() <= now;
+		double[] data = movingInputs.botPose;
+		double capture = getMovingMT1TimestampSeconds(movingInputs);
+		Pose3d lensPose = LimelightHelpers.toPose3D(data);
+		boolean pendingReady = pendingMT1 != null && getMovingMT1TimestampSeconds(pendingMT1) <= now;
 		boolean fresh = movingInputs.publishTimestampMicros > lastPublishMicros
-			&& latest.tagCount() > 0
-			&& latest.latency() >= 0
-			&& Double.isFinite(latest.timestampSeconds())
-			&& latest.timestampSeconds() > lastCaptureSeconds
-			&& isFinite(latest.cameraPose());
+			&& data.length >= MT1_HEADER_SIZE
+			&& (int) data[MT1_TAG_COUNT_INDEX] > 0
+			&& data[MT1_LATENCY_INDEX] >= 0
+			&& Double.isFinite(capture)
+			&& capture > lastCaptureSeconds
+			&& isFinite(lensPose);
 		if (fresh) {
 			lastPublishMicros = movingInputs.publishTimestampMicros;
-			lastCaptureSeconds = latest.timestampSeconds();
+			lastCaptureSeconds = capture;
 		}
 
-		var frame = latest;
+		var selected = movingInputs;
 		// Prefer the newest usable capture. Only defer frames newer than the latest mount sample.
-		if (fresh && latest.timestampSeconds() <= now) {
+		if (fresh && capture <= now) {
 			pendingMT1 = null;
 		} else if (pendingReady) {
-			frame = pendingMT1;
-			pendingMT1 = fresh ? latest : null;
+			selected = pendingMT1;
+			pendingMT1 = fresh ? movingInputs.clone() : null;
+			capture = getMovingMT1TimestampSeconds(selected);
+			lensPose = LimelightHelpers.toPose3D(selected.botPose);
 		} else if (fresh) {
-			pendingMT1 = latest;
+			pendingMT1 = movingInputs.clone();
 			return false;
 		}
-		var robotPose = pendingReady || fresh ? compensateMovingMT1Pose(frame) : Optional.<Pose2d>empty();
-		inputs.mt1Inputs().mtRawData = frame.getEstimate(robotPose.orElse(Pose2d.kZero));
-		inputs.mt1Inputs().primaryTagPoseInCameraSpace = frame.primaryTagPoseInCameraSpace();
+		var robotPose = pendingReady || fresh ? compensateMovingMT1Pose(lensPose, capture) : Optional.<Pose2d>empty();
+		inputs.mt1Inputs().mtRawData = getMovingMT1Estimate(selected.botPose, capture, robotPose.orElse(Pose2d.kZero));
+		inputs.mt1Inputs().primaryTagPoseInCameraSpace = selected.primaryTagPoseInCameraSpace;
 		return robotPose.isPresent();
 	}
 
-	private Optional<Pose2d> compensateMovingMT1Pose(MovingMT1Frame frame) {
-		return getRobotRelativeCameraPoseAt(frame.timestampSeconds())
-			.map(mount -> frame.cameraPose().transformBy(new Transform3d(mount, Pose3d.kZero)))
+	private Optional<Pose2d> compensateMovingMT1Pose(Pose3d lensPose, double capture) {
+		return getRobotRelativeCameraPoseAt(capture).map(mount -> lensPose.transformBy(new Transform3d(mount, Pose3d.kZero)))
 			.filter(Limelight::isFinite)
 			.map(Pose3d::toPose2d);
+	}
+
+	private static double getMovingMT1TimestampSeconds(MovingMT1InputsAutoLogged inputs) {
+		if (inputs.botPose.length < MT1_HEADER_SIZE) {
+			return 0;
+		}
+		return Conversions.microSecondsToSeconds(inputs.publishTimestampMicros - inputs.botPose[MT1_LATENCY_INDEX] * 1000.0);
+	}
+
+	// Use the selected botpose_wpiblue data. Reading the Limelight again could return a newer capture.
+	private static PoseEstimate getMovingMT1Estimate(double[] data, double capture, Pose2d robotPose) {
+		if (data.length < MT1_HEADER_SIZE) {
+			return new PoseEstimate();
+		}
+		int tagCount = (int) data[MT1_TAG_COUNT_INDEX];
+		RawFiducial[] tags = getMovingMT1Fiducials(data, tagCount);
+		return new PoseEstimate(robotPose, capture, data[MT1_LATENCY_INDEX], tagCount, data[8], data[9], data[10], tags, false);
+	}
+
+	private static RawFiducial[] getMovingMT1Fiducials(double[] data, int count) {
+		if (count <= 0 || data.length != MT1_HEADER_SIZE + (long) count * FIDUCIAL_SIZE) {
+			return new RawFiducial[0];
+		}
+		RawFiducial[] tags = new RawFiducial[count];
+		for (int i = 0; i < count; i++) {
+			int offset = MT1_HEADER_SIZE + i * FIDUCIAL_SIZE;
+			tags[i] = new RawFiducial(
+				(int) data[offset],
+				data[offset + 1],
+				data[offset + 2],
+				data[offset + 3],
+				data[offset + 4],
+				data[offset + 5],
+				data[offset + 6]
+			);
+		}
+		return tags;
 	}
 
 	// Moving mounts are MT1-only, including while using the initial calibration.
