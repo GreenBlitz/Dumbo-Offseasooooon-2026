@@ -30,12 +30,12 @@ public class LimelightFilters {
 		double robotInFieldToleranceMeters,
 		Angle2d yawAtAngleTolerance
 	) {
-		return MegaTagFilters.isRobotInField(() -> limelight.getMT1RobotPose().getTranslation(), robotInFieldToleranceMeters)
+		return MegaTagFilters.isRobotInField(() -> limelight.getMT1RawData().pose().getTranslation(), robotInFieldToleranceMeters)
 			.and(
 				MegaTagFilters.doesYawExistAtTimestamp(() -> limelight.getMT1RawData().timestampSeconds(), wantedYawAtTimestamp)
 					.implies(
 						MegaTagFilters.isYawAtExpectedAngle(
-							() -> Angle2d.fromRotation2d(limelight.getMT1RobotPose().getRotation()),
+							() -> Angle2d.fromRotation2d(limelight.getMT1RawData().pose().getRotation()),
 							() -> wantedYawAtTimestamp.apply(limelight.getMT1RawData().timestampSeconds()).get(),
 							isYawCalibrated,
 							yawAtAngleTolerance

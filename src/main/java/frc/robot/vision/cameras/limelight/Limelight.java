@@ -197,12 +197,14 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 	public void updateMT1() {
 		if (pipeline.isUsingMT()) {
 			if (cameraType == CameraType.MOVING) {
-				updateMovingMT1();
-				return;
+				if (!updateMovingMT1Inputs()) {
+					return;
+				}
+			} else {
+				inputs.mt1Inputs().mtRawData = LimelightHelpers.getBotPoseEstimate_wpiBlue(name);
+				inputs.mt1Inputs().primaryTagPoseInCameraSpace = LimelightHelpers.getTargetPose3d_CameraSpace(name);
+				Logger.processInputs(logPath + "/mt1Inputs", inputs.mt1Inputs());
 			}
-			inputs.mt1Inputs().mtRawData = LimelightHelpers.getBotPoseEstimate_wpiBlue(name);
-			inputs.mt1Inputs().primaryTagPoseInCameraSpace = LimelightHelpers.getTargetPose3d_CameraSpace(name);
-			Logger.processInputs(logPath + "/mt1Inputs", inputs.mt1Inputs());
 
 			mt1PoseObservation = new RobotPoseObservation(
 				getMT1RawData().timestampSeconds(),
@@ -210,40 +212,21 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 				calculateMT1StdDevs.get(),
 				name
 			);
-			if (doesObservationExist(mt1PoseObservation)) {
+			if (cameraType == CameraType.MOVING || doesObservationExist(mt1PoseObservation)) {
 				Logger.recordOutput(logPath + "/mt1/poseObservation", mt1PoseObservation);
 			}
 		}
 	}
 
-	private void updateMovingMT1() {
+	private boolean updateMovingMT1Inputs() {
 		if (sampleMicros != Logger.getTimestamp()) {
 			updateHardwareInputs();
 		}
 		mt1PoseObservation = null;
-		var lensPose = readMovingMT1Pose();
-		if (lensPose.isEmpty()) {
-			return;
-		}
-		double capture = getMT1RawData().timestampSeconds();
-		var mount = getRobotRelativeCameraPoseAt(capture);
-		if (mount.isEmpty()) {
-			return;
-		}
-		// The zero calibration makes MT1 report the lens pose. Undo the measured robot-to-lens transform at exposure.
-		Pose3d robotPose = lensPose.get().transformBy(new Transform3d(mount.get(), Pose3d.kZero));
-		if (!isFinite(robotPose)) {
-			return;
-		}
-		mt1PoseObservation = new RobotPoseObservation(capture, robotPose.toPose2d(), calculateMT1StdDevs.get(), name);
-		Logger.recordOutput(logPath + "/mt1/poseObservation", mt1PoseObservation);
-	}
-
-	private Optional<Pose3d> readMovingMT1Pose() {
 		movingInputs.read(name);
 		Logger.processInputs(logPath + "/mt1Inputs", movingInputs);
 		if (!inputs.hardwareInputs().connected) {
-			return Optional.empty();
+			return false;
 		}
 
 		double now = Conversions.microSecondsToSeconds(sampleMicros);
@@ -273,11 +256,29 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 			lensPose = frame.getRawPose();
 		} else if (fresh) {
 			pendingMT1 = movingInputs.clone();
-			return Optional.empty();
+			return false;
 		}
-		inputs.mt1Inputs().mtRawData = estimate;
+		var robotPose = pendingReady || fresh ? compensateMovingMT1Pose(lensPose, estimate.timestampSeconds()) : Optional.<Pose2d>empty();
+		// Keep the lens frame in movingInputs. MT1 consumers expect an unfiltered robot pose.
+		inputs.mt1Inputs().mtRawData = new LimelightHelpers.PoseEstimate(
+			robotPose.orElse(Pose2d.kZero),
+			estimate.timestampSeconds(),
+			estimate.latency(),
+			estimate.tagCount(),
+			estimate.tagSpan(),
+			estimate.avgTagDist(),
+			estimate.avgTagArea(),
+			estimate.rawFiducials(),
+			estimate.isMegaTag2()
+		);
 		inputs.mt1Inputs().primaryTagPoseInCameraSpace = frame.primaryTagPoseInCameraSpace;
-		return pendingReady || fresh ? Optional.of(lensPose) : Optional.empty();
+		return robotPose.isPresent();
+	}
+
+	private Optional<Pose2d> compensateMovingMT1Pose(Pose3d lensPose, double capture) {
+		return getRobotRelativeCameraPoseAt(capture).map(mount -> lensPose.transformBy(new Transform3d(mount, Pose3d.kZero)))
+			.filter(Limelight::isFinite)
+			.map(Pose3d::toPose2d);
 	}
 
 	// Moving mounts are MT1-only, including while using the initial calibration.
@@ -410,10 +411,6 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 			return Optional.of(mt1PoseObservation);
 		}
 		return Optional.empty();
-	}
-
-	Pose2d getMT1RobotPose() {
-		return mt1PoseObservation == null ? Pose2d.kZero : mt1PoseObservation.robotPose();
 	}
 
 	@Override
