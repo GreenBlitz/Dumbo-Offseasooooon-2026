@@ -41,7 +41,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 	private Pose3d robotRelativeCameraPose;
 	private final TimeInterpolatableBuffer<Pose3d> poseHistory;
 	private final MovingMT1InputsAutoLogged movingInputs;
-	private MovingMT1InputsAutoLogged pendingMT1;
+	private MovingMT1Frame pendingMT1;
 	private long sampleMicros = -1;
 	private long lastPublishMicros;
 	private double lastCaptureSeconds;
@@ -223,49 +223,49 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 			updateHardwareInputs();
 		}
 		mt1PoseObservation = null;
-		movingInputs.read(name);
+		var botPose = LimelightHelpers.getLimelightDoubleArrayEntry(name, "botpose_wpiblue").getAtomic();
+		movingInputs.botPose = botPose.value;
+		movingInputs.publishTimestampMicros = botPose.timestamp;
+		movingInputs.primaryTagPoseInCameraSpace = LimelightHelpers.getTargetPose3d_CameraSpace(name);
 		Logger.processInputs(logPath + "/mt1Inputs", movingInputs);
 		if (!inputs.hardwareInputs().connected) {
 			return false;
 		}
 
 		double now = Conversions.microSecondsToSeconds(sampleMicros);
-		boolean pendingReady = pendingMT1 != null && lastCaptureSeconds <= now;
-		var lensPose = movingInputs.getRawPose();
-		double capture = movingInputs.getCaptureTimestampSeconds();
+		var latest = MovingMT1Frame.fromInputs(movingInputs);
+		boolean pendingReady = pendingMT1 != null && pendingMT1.timestampSeconds() <= now;
 		boolean fresh = movingInputs.publishTimestampMicros > lastPublishMicros
-			&& movingInputs.getTagCount() > 0
-			&& movingInputs.getLatencyMillis() >= 0
-			&& Double.isFinite(capture)
-			&& capture > lastCaptureSeconds
-			&& isFinite(lensPose);
+			&& latest.tagCount() > 0
+			&& latest.latency() >= 0
+			&& Double.isFinite(latest.timestampSeconds())
+			&& latest.timestampSeconds() > lastCaptureSeconds
+			&& isFinite(latest.cameraPose());
 		if (fresh) {
 			lastPublishMicros = movingInputs.publishTimestampMicros;
-			lastCaptureSeconds = capture;
+			lastCaptureSeconds = latest.timestampSeconds();
 		}
 
-		var frame = movingInputs;
+		var frame = latest;
 		// Prefer the newest usable capture. Only defer frames newer than the latest mount sample.
-		if (fresh && capture <= now) {
+		if (fresh && latest.timestampSeconds() <= now) {
 			pendingMT1 = null;
 		} else if (pendingReady) {
 			frame = pendingMT1;
-			pendingMT1 = fresh ? movingInputs.clone() : null;
-			capture = frame.getCaptureTimestampSeconds();
-			lensPose = frame.getRawPose();
+			pendingMT1 = fresh ? latest : null;
 		} else if (fresh) {
-			pendingMT1 = movingInputs.clone();
+			pendingMT1 = latest;
 			return false;
 		}
-		var robotPose = pendingReady || fresh ? compensateMovingMT1Pose(lensPose, capture) : Optional.<Pose2d>empty();
-		// Keep the lens frame in movingInputs. MT1 consumers expect an unfiltered robot pose.
+		var robotPose = pendingReady || fresh ? compensateMovingMT1Pose(frame) : Optional.<Pose2d>empty();
 		inputs.mt1Inputs().mtRawData = frame.getEstimate(robotPose.orElse(Pose2d.kZero));
-		inputs.mt1Inputs().primaryTagPoseInCameraSpace = frame.primaryTagPoseInCameraSpace;
+		inputs.mt1Inputs().primaryTagPoseInCameraSpace = frame.primaryTagPoseInCameraSpace();
 		return robotPose.isPresent();
 	}
 
-	private Optional<Pose2d> compensateMovingMT1Pose(Pose3d lensPose, double capture) {
-		return getRobotRelativeCameraPoseAt(capture).map(mount -> lensPose.transformBy(new Transform3d(mount, Pose3d.kZero)))
+	private Optional<Pose2d> compensateMovingMT1Pose(MovingMT1Frame frame) {
+		return getRobotRelativeCameraPoseAt(frame.timestampSeconds())
+			.map(mount -> frame.cameraPose().transformBy(new Transform3d(mount, Pose3d.kZero)))
 			.filter(Limelight::isFinite)
 			.map(Pose3d::toPose2d);
 	}
