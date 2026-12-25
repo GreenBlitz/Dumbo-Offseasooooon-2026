@@ -124,7 +124,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		this.neuralDetectionFilter = rawDetection -> true;
 		this.colorDetectionFilter = rawTarget -> true;
 		this.mt1PoseFilter = Filter.nonFilteringFilter();
-		this.mt2PoseFilter = Filter.nonFilteringFilter();
+		this.mt2PoseFilter = supportsMT2() ? Filter.nonFilteringFilter() : Filter.alwaysFilteringFilter();
 
 		this.calculateMT1StdDevs = () -> LimelightStdDevCalculations.DEFAULT_STD_DEVS;
 		this.calculateMT2StdDevs = () -> LimelightStdDevCalculations.DEFAULT_STD_DEVS;
@@ -216,6 +216,11 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		}
 	}
 
+	private static double movingCaptureSeconds(LimelightHelpers.PoseEstimate estimate) {
+		// Match the mount clock's microsecond precision after subtracting camera latency.
+		return Conversions.microSecondsToSeconds(Math.rint(estimate.timestampSeconds() * 1e6));
+	}
+
 	private void updateMovingMT1() {
 		if (sampleMicros != Logger.getTimestamp()) {
 			updateHardwareInputs();
@@ -225,7 +230,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		if (lensPose.isEmpty()) {
 			return;
 		}
-		double capture = getMT1RawData().timestampSeconds();
+		double capture = movingCaptureSeconds(getMT1RawData());
 		var mount = getRobotRelativeCameraPoseAt(capture);
 		if (mount.isEmpty()) {
 			return;
@@ -250,7 +255,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		boolean pendingReady = pendingMT1 != null && lastCaptureSeconds <= now;
 		var estimate = movingInputs.getEstimate();
 		var lensPose = movingInputs.getRawPose();
-		double capture = estimate.timestampSeconds();
+		double capture = movingCaptureSeconds(estimate);
 		boolean fresh = movingInputs.publishTimestampMicros > lastPublishMicros
 			&& estimate.tagCount() > 0
 			&& estimate.latency() >= 0
@@ -280,8 +285,13 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		return pendingReady || fresh ? Optional.of(lensPose) : Optional.empty();
 	}
 
+	// Moving mounts are MT1-only, including while using the initial calibration.
+	private boolean supportsMT2() {
+		return cameraType == CameraType.STILL;
+	}
+
 	public void updateMT2() {
-		if (cameraType == CameraType.STILL && pipeline.isUsingMT()) {
+		if (supportsMT2() && pipeline.isUsingMT()) {
 			inputs.mt2Inputs().mtRawData = LimelightHelpers.getBotPoseEstimate_wpiBlue_MegaTag2(name);
 			inputs.mt2Inputs().primaryTagPoseInCameraSpace = LimelightHelpers.getTargetPose3d_CameraSpace(name);
 			Logger.processInputs(logPath + "/mt2Inputs", inputs.mt2Inputs());
@@ -413,7 +423,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 
 	@Override
 	public Optional<RobotPoseObservation> getOrientationRequiringRobotPose() {
-		if (cameraType == CameraType.MOVING) {
+		if (!supportsMT2()) {
 			return Optional.empty();
 		}
 		Logger.recordOutput(logPath + "/mt2/passesFilter", mt2PoseFilter.passesFilter());
@@ -455,7 +465,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 
 	@Override
 	public void setRobotOrientation(Rotation3d robotOrientation) {
-		if (cameraType == CameraType.MOVING) {
+		if (!supportsMT2()) {
 			return;
 		}
 		LimelightHelpers.SetRobotOrientation(
@@ -490,7 +500,9 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 	}
 
 	public void setMT2PoseFilter(Filter mt2RobotPoseFilter) {
-		this.mt2PoseFilter = mt2RobotPoseFilter;
+		if (supportsMT2()) {
+			this.mt2PoseFilter = mt2RobotPoseFilter;
+		}
 	}
 
 	public void setMT1StdDevsCalculation(Supplier<StandardDeviations2D> calculateMT1StdDevs) {
@@ -498,7 +510,9 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 	}
 
 	public void setMT2StdDevsCalculation(Supplier<StandardDeviations2D> calculateMT2StdDevs) {
-		this.calculateMT2StdDevs = calculateMT2StdDevs;
+		if (supportsMT2()) {
+			this.calculateMT2StdDevs = calculateMT2StdDevs;
+		}
 	}
 
 	protected LimelightTarget2dValues getTarget2dValues() {
