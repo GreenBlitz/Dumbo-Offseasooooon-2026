@@ -1,4 +1,4 @@
-package frc.robot.subsystems.constants.pivotrollers;
+package frc.robot.subsystems.constants.intakerollers;
 
 import com.ctre.phoenix6.configs.FeedbackConfigs;
 import edu.wpi.first.wpilibj2.command.sysid.SysIdRoutine;
@@ -8,7 +8,7 @@ import frc.robot.subsystems.roller.Roller;
 import frc.robot.subsystems.roller.RollerSimulationConstants;
 import frc.robot.subsystems.roller.TalonFXRollerBuilder;
 
-public class PivotRollersConstants {
+public class IntakeRollersConstants {
 
 	public static String LOG_PATH = RobotConstants.SUBSYSTEM_LOGPATH_PREFIX + "/PivotRollers";
 

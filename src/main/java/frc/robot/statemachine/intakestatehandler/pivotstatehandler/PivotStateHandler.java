@@ -1,4 +1,4 @@
-package frc.robot.statemachine.intakestatehandler.pivot;
+package frc.robot.statemachine.intakestatehandler.pivotstatehandler;
 
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.robot.statemachine.StateHandler;

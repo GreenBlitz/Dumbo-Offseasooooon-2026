@@ -1,7 +1,7 @@
 package frc.robot.statemachine.intakestatehandler;
 
-import frc.robot.statemachine.intakestatehandler.Intakerollers.IntakeRollersState;
-import frc.robot.statemachine.intakestatehandler.pivot.PivotState;
+import frc.robot.statemachine.intakestatehandler.Intakerollersstatehandler.IntakeRollersState;
+import frc.robot.statemachine.intakestatehandler.pivotstatehandler.PivotState;
 
 public enum IntakeState {
 

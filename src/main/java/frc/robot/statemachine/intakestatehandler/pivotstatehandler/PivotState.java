@@ -1,4 +1,4 @@
-package frc.robot.statemachine.intakestatehandler.pivot;
+package frc.robot.statemachine.intakestatehandler.pivotstatehandler;
 
 import frc.utils.angle2d.Angle2d;
 

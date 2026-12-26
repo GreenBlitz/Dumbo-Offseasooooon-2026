@@ -15,7 +15,7 @@ import frc.robot.poseestimator.WPILibPoseEstimator.WPILibPoseEstimatorConstants;
 import frc.robot.poseestimator.WPILibPoseEstimator.WPILibPoseEstimatorWrapper;
 import frc.robot.subsystems.arm.Arm;
 import frc.robot.subsystems.constants.pivot.PivotConstants;
-import frc.robot.subsystems.constants.pivotrollers.PivotRollersConstants;
+import frc.robot.subsystems.constants.intakerollers.IntakeRollersConstants;
 import frc.robot.subsystems.roller.Roller;
 import frc.robot.subsystems.swerve.Swerve;
 import frc.robot.subsystems.swerve.factories.constants.SwerveConstantsFactory;
@@ -64,7 +64,7 @@ public class Robot {
 		pivot.setPosition(PivotConstants.MINIMUM_POSITION);
 		BrakeStateManager.add(() -> pivot.setBrake(true), () -> pivot.setBrake(false));
 
-		this.pivotRollers = PivotRollersConstants.createPivotRollers();
+		this.pivotRollers = IntakeRollersConstants.createPivotRollers();
 		BrakeStateManager.add(() -> pivotRollers.setBrake(true), () -> pivotRollers.setBrake(false));
 
 		this.poseEstimator = new WPILibPoseEstimatorWrapper(
