@@ -42,7 +42,7 @@ public abstract class StateHandler<T extends Enum<T>> {
 		return new RunCommand(() -> setState(stateSupplier.get()));
 	}
 
-	public void periodic() {
+	public void update() {
 		if (currentState != wantedState) {
 			currentState = wantedState;
 			runByState(currentState);

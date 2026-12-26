@@ -10,12 +10,11 @@ import org.littletonrobotics.junction.Logger;
 
 import java.util.function.Supplier;
 
-public class RobotCommander extends GBSubsystem {
+public class RobotCommander extends StateHandler<RobotState> {
 
 	private final Robot robot;
 	private final Swerve swerve;
 
-	private RobotState currentState;
 	private final String logPath;
 	private Boolean isInDefenceMode;
 
@@ -33,16 +32,19 @@ public class RobotCommander extends GBSubsystem {
 //		setDefaultCommand();
 	}
 
-	public RobotState getCurrentState() {
-		return currentState;
+	@Override
+	protected void runByState(RobotState state) {
+
+	}
+
+	@Override
+	public void update() {
+		super.update();
+		Logger.recordOutput(logPath + "/isRunningIndependently", isRunningIndependently());
 	}
 
 	public boolean isRunningIndependently() {
 		return swerve.isRunningIndependently();
-	}
-
-	public void update() {
-		Logger.recordOutput(logPath + "/isRunningIndependently", isRunningIndependently());
 	}
 
 	public Command setState(RobotState robotState) {
@@ -102,6 +104,4 @@ public class RobotCommander extends GBSubsystem {
 	public void setIsInDefenceMode(Boolean isInDefenceMode) {
 		this.isInDefenceMode = isInDefenceMode;
 	}
-
-
 }
