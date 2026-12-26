@@ -1,5 +1,6 @@
 package frc.robot.vision.objectdetection;
 
+import frc.robot.vision.objectdetection.interfaces.ObjectDetectionIO.InputStatus;
 import frc.robot.vision.objectdetection.interfaces.ObjectDetectionInputsAutoLogged;
 import frc.robot.vision.objectdetection.observations.BoundingBox;
 import frc.robot.vision.objectdetection.observations.ObjectDetectionFrame.TimestampOrigin;
@@ -15,6 +16,47 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ObjectDetectionInputsTest {
+
+	@Test
+	void replayDistinguishesMissingEmptyAndSilentInputs() {
+		var camera = new FakeObjectDetectionIO("Camera", 4);
+		var inputs = new ObjectDetectionInputsAutoLogged();
+		var log = new LogTable(1_020_000);
+		var replayed = new ObjectDetectionInputsAutoLogged();
+
+		camera.publish(1, 1.0, 7);
+		camera.updateInputs(inputs);
+		inputs.toLog(log);
+		replayed.fromLog(log);
+		assertEquals(1, replayed.classIDs.length);
+
+		inputs.beginPoll();
+		inputs.connected = true;
+		inputs.status = InputStatus.FRAME;
+		inputs.validateForLogging(3);
+		inputs.toLog(log);
+		replayed.fromLog(log);
+		assertEquals(InputStatus.MALFORMED, replayed.status);
+		assertEquals(0, replayed.classIDs.length);
+
+		camera.publish(2, 1.01);
+		inputs.beginPoll();
+		camera.updateInputs(inputs);
+		inputs.validateForLogging(3);
+		inputs.toLog(log);
+		replayed.fromLog(log);
+		assertEquals(InputStatus.FRAME, replayed.status);
+		assertTrue(replayed.toFrame(camera.getName()).detections().isEmpty());
+
+		camera.stopPublishing();
+		inputs.beginPoll();
+		camera.updateInputs(inputs);
+		inputs.validateForLogging(3);
+		inputs.toLog(log);
+		replayed.fromLog(log);
+		assertEquals(InputStatus.NO_UPDATE, replayed.status);
+		assertEquals(-1, replayed.frameID);
+	}
 
 	@Test
 	void advantageKitRoundTripPreservesFrameMetadataAndOptionalValues() {

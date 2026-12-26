@@ -211,6 +211,49 @@ class ObjectDetectionManagerTest {
 	}
 
 	@Test
+	void incompleteFrameCannotInheritThePreviousDetections() {
+		front.publish(1, 1.0, 3);
+		manager.update();
+
+		front.publication = inputs -> {
+			inputs.status = InputStatus.FRAME;
+			inputs.frameID = 2;
+			inputs.pipelineIndex = 2;
+			inputs.publishMicros = 1_010_000;
+			inputs.captureTimeSeconds = 1.01;
+			inputs.timestampOrigin = TimestampOrigin.CAPTURE;
+			// The adapter did not supply a detection payload, even an explicitly empty one.
+		};
+		updateAt(1.02);
+		assertEquals(SourceStatus.MALFORMED, manager.getSourceStatus("Front"));
+		assertTrue(manager.getLatestFrame("Front").isEmpty());
+		assertTrue(manager.getRobotRelativeObjectTranslations().isEmpty());
+		assertEquals(1, processed.size());
+
+		front.publish(3, 1.03);
+		updateAt(1.04);
+		assertEquals(SourceStatus.EMPTY_FRAME, manager.getSourceStatus("Front"));
+	}
+
+	@Test
+	void reconnectRequiresANewerPublicationThanTheDisconnectedCache() {
+		front.publish(40, 1.0, 3);
+		manager.update();
+		front.connected = false;
+		front.publish(41, 1.01, 3);
+		updateAt(1.02);
+		front.connected = true;
+		updateAt(1.03);
+		assertTrue(manager.getLatestFrame("Front").isEmpty());
+		assertEquals(1, processed.size());
+
+		front.publish(42, 1.04, 7);
+		updateAt(1.05);
+		assertEquals(SourceStatus.NEW_FRAME, manager.getSourceStatus("Front"));
+		assertEquals(2, processed.size());
+	}
+
+	@Test
 	void disconnectAndRestartNeverResurrectCachedPublications() {
 		front.publish(42, 1.0, 3);
 		manager.update();

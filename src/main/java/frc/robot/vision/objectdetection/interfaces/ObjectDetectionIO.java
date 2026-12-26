@@ -52,6 +52,27 @@ public interface ObjectDetectionIO {
 		// Reserve center X, center Y, width and height for every detection, including missing boxes.
 		public double[] boxPixels = new double[0];
 
+		/** A FRAME must supply its own metadata and payload. Missing data is distinct from an explicit empty scene. */
+		public void beginPoll() {
+			connected = false;
+			status = InputStatus.NO_UPDATE;
+			session = 0;
+			frameID = -1;
+			pipelineIndex = -1;
+			publishMicros = -1;
+			captureTimeSeconds = Double.NaN;
+			latencySeconds = 0;
+			timestampOrigin = TimestampOrigin.UNKNOWN;
+			classIDs = null;
+			yawRadians = null;
+			pitchRadians = null;
+			areaPercentage = null;
+			hasConfidence = null;
+			confidence = null;
+			hasBox = null;
+			boxPixels = null;
+		}
+
 		/** Adapters can supply domain objects without depending on the AdvantageKit array layout. */
 		public void setDetections(List<RawObjectDetection> detections) {
 			int count = detections.size();
@@ -84,12 +105,13 @@ public interface ObjectDetectionIO {
 
 		/** Never pass a broken or oversized payload to the logger. Preserve its failure status for replay. */
 		public void validateForLogging(int maximumDetections) {
-			if (status == null || timestampOrigin == null || !hasValidLayout()) {
+			if (status == null || timestampOrigin == null || (status == InputStatus.FRAME && !hasValidLayout())) {
 				status = InputStatus.MALFORMED;
 				timestampOrigin = TimestampOrigin.UNKNOWN;
-				setDetections(List.of());
-			} else if (classIDs.length > maximumDetections) {
+			} else if (status == InputStatus.FRAME && classIDs.length > maximumDetections) {
 				status = InputStatus.OVERFLOW;
+			}
+			if (status != InputStatus.FRAME) {
 				setDetections(List.of());
 			}
 		}

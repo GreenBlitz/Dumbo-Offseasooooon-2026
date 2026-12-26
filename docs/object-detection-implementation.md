@@ -54,7 +54,7 @@ The adapter reports connection and session each poll. On a new publication, fill
 
 Call `manager.update()` once per loop when integration is enabled in step 5. Consumers read `detector.getRobotRelativeObjectTranslations()`. Diagnostics can inspect `getLatestFrame(name)` and `getSourceStatus(name)` on the manager. See [the fake adapter](../src/test/java/frc/robot/vision/objectdetection/FakeObjectDetectionIO.java), [manager tests](../src/test/java/frc/robot/vision/objectdetection/ObjectDetectionManagerTest.java) and [AdvantageKit round trip](../src/test/java/frc/robot/vision/objectdetection/ObjectDetectionInputsTest.java) for runnable examples.
 
-**Acceptance test** — `ObjectDetectionManagerTest` polls the same frame five times and processes it once. A valid empty frame clears immediately. Silence expires the snapshot. A stale packet cannot overwrite newer data. Calling a getter ten times makes zero extra IO calls.
+**Acceptance test** — `ObjectDetectionManagerTest` polls the same frame five times and processes it once. A valid empty frame clears immediately. Silence expires the snapshot. A stale packet cannot overwrite newer data. Calling a getter ten times makes zero extra IO calls. An incomplete poll cannot reuse the last payload. Reconnecting requires a publication newer than the cached one seen during disconnection. `ObjectDetectionInputsTest` verifies that AdvantageKit preserves the distinction between a missing payload, an empty scene and silence.
 
 ## 2. Connect the LL4 and verify time
 

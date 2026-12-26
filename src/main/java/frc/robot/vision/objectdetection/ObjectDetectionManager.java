@@ -7,6 +7,7 @@ import frc.robot.vision.objectdetection.interfaces.ObjectDetectionIO.InputStatus
 import frc.robot.vision.objectdetection.interfaces.ObjectDetectionInputsAutoLogged;
 import frc.robot.vision.objectdetection.observations.ObjectDetectionFrame;
 import frc.robot.vision.objectdetection.observations.ObjectDetectionFrame.TimestampOrigin;
+import frc.utils.Conversions;
 import frc.utils.time.TimeUtil;
 import org.littletonrobotics.junction.Logger;
 
@@ -127,7 +128,7 @@ public class ObjectDetectionManager implements ObjectDetector {
 		}
 
 		private void update(double nowSeconds) {
-			inputs.status = InputStatus.NO_UPDATE;
+			inputs.beginPoll();
 			try {
 				source.io().updateInputs(inputs);
 			} catch (RuntimeException exception) {
@@ -157,6 +158,10 @@ public class ObjectDetectionManager implements ObjectDetector {
 				return SourceStatus.IO_ERROR;
 			}
 			if (!inputs.connected) {
+				// On reconnect, require a publication newer than any already seen while disconnected.
+				if (inputs.status == InputStatus.FRAME && Conversions.microSecondsToSeconds(inputs.publishMicros) <= nowSeconds) {
+					lastPublishMicros = Math.max(lastPublishMicros, inputs.publishMicros);
+				}
 				return SourceStatus.DISCONNECTED;
 			}
 			if (inputs.session < 0) {
