@@ -1,8 +1,8 @@
 package frc.robot.statemachine.intakestatehandler;
 
 import frc.robot.statemachine.StateHandler;
-import frc.robot.statemachine.intakestatehandler.Intakerollers.IntakeRollersStateHandler;
-import frc.robot.statemachine.intakestatehandler.pivot.PivotStateHandler;
+import frc.robot.statemachine.intakestatehandler.Intakerollersstatehandler.IntakeRollersStateHandler;
+import frc.robot.statemachine.intakestatehandler.pivotstatehandler.PivotStateHandler;
 
 public class IntakeStateHandler extends StateHandler<IntakeState> {
 
