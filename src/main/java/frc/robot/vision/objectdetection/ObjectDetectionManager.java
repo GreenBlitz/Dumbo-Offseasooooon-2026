@@ -3,15 +3,17 @@ package frc.robot.vision.objectdetection;
 import frc.robot.vision.DetectedObjectObservation;
 import frc.robot.vision.interfaces.ObjectDetector;
 import frc.robot.vision.objectdetection.ObjectDetectionProcessor.Result;
-import frc.robot.vision.objectdetection.configuration.ObjectDetectionConfig;
 import frc.robot.vision.objectdetection.configuration.ObjectDetectionConfig.Limits;
+import frc.robot.vision.objectdetection.configuration.ObjectDetectionConfig;
 import frc.robot.vision.objectdetection.filters.DetectionRejectionReason;
-import frc.robot.vision.objectdetection.observations.ObjectBearing;
-import frc.robot.vision.objectdetection.interfaces.ObjectDetectionIO;
 import frc.robot.vision.objectdetection.interfaces.ObjectDetectionIO.InputStatus;
+import frc.robot.vision.objectdetection.interfaces.ObjectDetectionIO;
 import frc.robot.vision.objectdetection.interfaces.ObjectDetectionInputsAutoLogged;
-import frc.robot.vision.objectdetection.observations.ObjectDetectionFrame;
+import frc.robot.vision.objectdetection.interfaces.ObjectTracker;
+import frc.robot.vision.objectdetection.observations.ObjectBearing;
 import frc.robot.vision.objectdetection.observations.ObjectDetectionFrame.TimestampOrigin;
+import frc.robot.vision.objectdetection.observations.ObjectDetectionFrame;
+import frc.robot.vision.objectdetection.observations.TrackedObject;
 import frc.utils.Conversions;
 import frc.utils.time.TimeUtil;
 import org.littletonrobotics.junction.Logger;
@@ -24,7 +26,7 @@ import java.util.Optional;
 import java.util.function.DoubleSupplier;
 import java.util.function.Function;
 
-public class ObjectDetectionManager implements ObjectDetector {
+public class ObjectDetectionManager implements ObjectDetector.Managed {
 
 	/** A camera and its independent acceptance limits. The processor runs once per accepted, nonempty frame. */
 	public record Source(ObjectDetectionIO io, Limits limits, Function<ObjectDetectionFrame, Result> processFrame) {
@@ -73,6 +75,7 @@ public class ObjectDetectionManager implements ObjectDetector {
 
 	private final Map<String, SourceState> sources;
 	private final DoubleSupplier clock;
+	private final Optional<ObjectTracker> tracker;
 	private List<DetectedObjectObservation> observations;
 
 	public ObjectDetectionManager(List<Source> sources) {
@@ -80,6 +83,11 @@ public class ObjectDetectionManager implements ObjectDetector {
 	}
 
 	public ObjectDetectionManager(List<Source> sources, DoubleSupplier clock) {
+		this(sources, clock, Optional.empty());
+	}
+
+	public ObjectDetectionManager(List<Source> sources, DoubleSupplier clock, Optional<ObjectTracker> tracker) {
+		this.tracker = Objects.requireNonNull(tracker);
 		this.clock = Objects.requireNonNull(clock);
 		this.sources = new LinkedHashMap<>();
 		this.observations = List.of();
@@ -93,7 +101,7 @@ public class ObjectDetectionManager implements ObjectDetector {
 	}
 
 	public void update() {
-		if (sources.isEmpty()) {
+		if (sources.isEmpty() && tracker.isEmpty()) {
 			return;
 		}
 		long start = System.nanoTime();
@@ -102,6 +110,19 @@ public class ObjectDetectionManager implements ObjectDetector {
 			source.update(nowSeconds);
 		}
 		observations = sources.values().stream().flatMap(source -> source.result.observations().stream()).toList();
+		tracker.ifPresent(active -> {
+			var fresh = sources.values()
+				.stream()
+				.filter(source -> source.status == SourceStatus.NEW_FRAME)
+				.flatMap(source -> source.result.observations().stream())
+				.toList();
+			try {
+				active.update(nowSeconds, fresh);
+			} catch (RuntimeException exception) {
+				active.reset();
+				Logger.recordOutput("ObjectDetection/Tracking/Error", exception.toString());
+			}
+		});
 		Logger.recordOutput("ObjectDetection/UpdateMilliseconds", (System.nanoTime() - start) / 1e6);
 	}
 
@@ -110,10 +131,25 @@ public class ObjectDetectionManager implements ObjectDetector {
 		return observations;
 	}
 
+	@Override
+	public List<TrackedObject> getTrackedObjects() {
+		return tracker.map(ObjectTracker::getTrackedObjects).orElseGet(List::of);
+	}
+
+	public void resetTracking() {
+		tracker.ifPresent(ObjectTracker::reset);
+	}
+
+	public void removeTrack(int id) {
+		tracker.ifPresent(active -> active.remove(id));
+	}
+
+	@Override
 	public List<ObjectBearing> getBearings() {
 		return sources.values().stream().flatMap(source -> source.result.bearings().stream()).toList();
 	}
 
+	@Override
 	public List<ObjectBearing> getClusters() {
 		return sources.values().stream().flatMap(source -> source.result.clusters().stream()).toList();
 	}

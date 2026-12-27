@@ -125,7 +125,7 @@ public class Robot {
 
 		swerve.setHeadingSupplier(() -> Angle2d.fromRotation2d(poseEstimator.getEstimatedPose().getRotation()));
 
-		this.objectDetectionManager = ObjectDetectionConstants.create(ROBOT_TYPE);
+		this.objectDetectionManager = ObjectDetectionConstants.create(ROBOT_TYPE, poseEstimator::getEstimatedPoseAtTimestamp);
 		configureBrakeStateChooser();
 	}
 
@@ -181,7 +181,7 @@ public class Robot {
 		return arm;
 	}
 
-	public ObjectDetector getObjectDetector() {
+	public ObjectDetector.Managed getObjectDetector() {
 		return objectDetectionManager;
 	}
 
