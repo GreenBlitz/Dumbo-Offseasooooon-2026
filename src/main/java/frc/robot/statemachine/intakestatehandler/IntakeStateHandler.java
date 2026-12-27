@@ -50,8 +50,8 @@ public class IntakeStateHandler extends StateHandler<IntakeState> {
 
 	public Command outtake() {
 		return new SequentialCommandGroup(
-				setStateContinuousCommand(IntakeState.OUTTAKE).until(() -> !isAlgaeIn()),
-				setStateInstantCommand(IntakeState.IDLE)
+			setStateContinuousCommand(IntakeState.OUTTAKE).until(() -> !isAlgaeIn()),
+			setStateInstantCommand(IntakeState.IDLE)
 		);
 	}
 

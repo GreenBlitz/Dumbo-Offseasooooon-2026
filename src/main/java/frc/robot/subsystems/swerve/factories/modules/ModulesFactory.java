@@ -20,7 +20,6 @@ public class ModulesFactory {
 		return new Module(
 			ModuleSpecificConstantsFactory.create(logPath, modulePosition),
 			angleEncoder,
-			EncoderFactory.createSignals(angleEncoder),
 			steer,
 			SteerFactory.createRequests(),
 			SteerFactory.createSignals(steer),

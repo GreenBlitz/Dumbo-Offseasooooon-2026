@@ -24,7 +24,7 @@ public enum ArmState {
 	private final Angle2d maxAccelerationAngle2dPerSecondSquared;
 
 	ArmState(Angle2d position, Angle2d maxVelocityAngle2dPerSecond, Angle2d maxAccelerationAngle2dPerSecondSquared) {
-		this.position = Angle2d.fromDegrees(position.getDegrees() + ArmConstants.POSITION_OFFSET.getDegrees());
+		this.position = Angle2d.fromDegrees(position.getDegrees());
 		this.maxVelocityAngle2dPerSecond = maxVelocityAngle2dPerSecond;
 		this.maxAccelerationAngle2dPerSecondSquared = maxAccelerationAngle2dPerSecondSquared;
 	}

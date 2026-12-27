@@ -30,7 +30,7 @@ public class PivotStateHandler extends StateHandler<PivotState> {
 		CommandScheduler.getInstance().schedule(pivot.getCommandsBuilder().stayInPlace());
 	}
 
-	public boolean isBehindPosition(Angle2d position){
+	public boolean isBehindPosition(Angle2d position) {
 		return pivot.isBehindPosition(position);
 	}
 

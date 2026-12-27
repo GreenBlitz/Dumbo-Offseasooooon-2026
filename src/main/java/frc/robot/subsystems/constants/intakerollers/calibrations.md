@@ -8,5 +8,5 @@ Pivot rollers
 
 #### Motor Config
 - [ ] Is inverted
-- [ ] Sensor to mechanism ratio
+- [ ] Rotor to sensor ratio
 - [ ] Current limit
