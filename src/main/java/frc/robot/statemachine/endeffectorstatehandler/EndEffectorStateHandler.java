@@ -1,20 +1,29 @@
 package frc.robot.statemachine.endeffectorstatehandler;
 
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
+import frc.robot.hardware.digitalinput.DigitalInputInputsAutoLogged;
+import frc.robot.hardware.digitalinput.IDigitalInput;
 import frc.robot.statemachine.StateHandler;
 import frc.robot.subsystems.roller.Roller;
 
-import java.util.function.BooleanSupplier;
 
 public class EndEffectorStateHandler extends StateHandler<EndEffectorState> {
 
 	private final Roller roller;
-	private final BooleanSupplier isHoldingCoralSupplier;
+	private final IDigitalInput coralSensor;
+	private final DigitalInputInputsAutoLogged coralSensorInputs;
 
-	public EndEffectorStateHandler(String logPath, EndEffectorState startingState, Roller roller, BooleanSupplier isHoldingCoralSupplier) {
+	public EndEffectorStateHandler(String logPath, EndEffectorState startingState, Roller roller, IDigitalInput coralSensor) {
 		super(logPath, startingState);
 		this.roller = roller;
-		this.isHoldingCoralSupplier = isHoldingCoralSupplier;
+		this.coralSensor = coralSensor;
+		coralSensorInputs = new DigitalInputInputsAutoLogged();
+	}
+
+	@Override
+	public void update() {
+		super.update();
+		coralSensor.updateInputs(coralSensorInputs);
 	}
 
 	@Override
@@ -31,7 +40,7 @@ public class EndEffectorStateHandler extends StateHandler<EndEffectorState> {
 
 	private void setHoldPower() {
 		CommandScheduler.getInstance()
-			.schedule(roller.getCommandsBuilder().setPower(EndEffectorState.getHoldPower(isHoldingCoralSupplier.getAsBoolean())));
+			.schedule(roller.getCommandsBuilder().setPower(EndEffectorState.getHoldPower(coralSensorInputs.debouncedValue)));
 	}
 
 }

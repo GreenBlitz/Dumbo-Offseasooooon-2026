@@ -47,6 +47,12 @@ public class IDs {
 
 	}
 
+	public static class CANRangeIDs {
+
+		public static final Phoenix6DeviceID ALGAE_SENSOR = new Phoenix6DeviceID(0, BusChain.ROBORIO);
+
+	}
+
 	public static class Pigeon2IDs {
 
 		public static final Phoenix6DeviceID CHASSIS = new Phoenix6DeviceID(0, BusChain.ROBORIO);

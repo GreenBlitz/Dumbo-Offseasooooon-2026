@@ -48,7 +48,7 @@ public class Robot {
 	private final Swerve swerve;
 	private final Arm pivot;
 	private final DynamicMotionMagicArm arm;
-	private final Roller pivotRollers;
+	private final Roller intakeRollers;
 	private final Roller endEffector;
 
 	private final CANCoderEncoder armCanCoder;
@@ -72,8 +72,8 @@ public class Robot {
 		pivot.setPosition(PivotConstants.MINIMUM_POSITION);
 		BrakeStateManager.add(() -> pivot.setBrake(true), () -> pivot.setBrake(false));
 
-		this.pivotRollers = IntakeRollersConstants.createPivotRollers();
-		BrakeStateManager.add(() -> pivotRollers.setBrake(true), () -> pivotRollers.setBrake(false));
+		this.intakeRollers = IntakeRollersConstants.createIntakeRollers();
+		BrakeStateManager.add(() -> intakeRollers.setBrake(true), () -> intakeRollers.setBrake(false));
 
 		this.endEffector = EndEffectorConstants.createEndEffector();
 		BrakeStateManager.add(() -> endEffector.setBrake(true), () -> endEffector.setBrake(false));
@@ -127,7 +127,7 @@ public class Robot {
 	public void updateSubsystems() {
 		swerve.update();
 		pivot.update();
-		pivotRollers.update();
+		intakeRollers.update();
 		endEffector.update();
 		arm.update();
 	}
@@ -163,8 +163,8 @@ public class Robot {
 		return pivot;
 	}
 
-	public Roller getPivotRollers() {
-		return pivotRollers;
+	public Roller getIntakeRollers() {
+		return intakeRollers;
 	}
 
 	public Roller getEndEffector() {

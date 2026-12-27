@@ -10,7 +10,7 @@ import frc.robot.subsystems.roller.TalonFXRollerBuilder;
 
 public class IntakeRollersConstants {
 
-	public static String LOG_PATH = RobotConstants.SUBSYSTEM_LOGPATH_PREFIX + "/PivotRollers";
+	public static String LOG_PATH = RobotConstants.SUBSYSTEM_LOGPATH_PREFIX + "/IntakeRollers";
 
 	public static FeedbackConfigs FEEDBACK_CONFIG = new FeedbackConfigs();
 
@@ -33,7 +33,7 @@ public class IntakeRollersConstants {
 		RollerSimulationConstants.RollerType.SIMPLE
 	);
 
-	public static Roller createPivotRollers() {
+	public static Roller createIntakeRollers() {
 		return new TalonFXRollerBuilder().withSupplyCurrentLimit(CURRENT_LIMIT)
 			.withStatorCurrentLimit(CURRENT_LIMIT)
 			.withInverted(IS_INVERTED)
