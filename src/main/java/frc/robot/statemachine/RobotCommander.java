@@ -2,7 +2,6 @@ package frc.robot.statemachine;
 
 import edu.wpi.first.wpilibj2.command.*;
 import frc.robot.Robot;
-import frc.robot.subsystems.GBSubsystem;
 import frc.robot.subsystems.swerve.Swerve;
 import frc.robot.subsystems.swerve.states.SwerveState;
 import frc.utils.utilcommands.CommandUtils;
@@ -19,7 +18,7 @@ public class RobotCommander extends StateHandler<RobotState> {
 	private Boolean isInDefenceMode;
 
 	public RobotCommander(String logPath, Robot robot) {
-		super(logPath);
+		super(logPath, RobotState.STAY_IN_PLACE);
 		this.robot = robot;
 		this.swerve = robot.getSwerve();
 		this.isInDefenceMode = false;
@@ -33,9 +32,7 @@ public class RobotCommander extends StateHandler<RobotState> {
 	}
 
 	@Override
-	protected void runByState(RobotState state) {
-
-	}
+	protected void runByState(RobotState state) {}
 
 	@Override
 	public void update() {
@@ -47,21 +44,13 @@ public class RobotCommander extends StateHandler<RobotState> {
 		return swerve.isRunningIndependently();
 	}
 
-	public Command setState(RobotState robotState) {
-		return asSubsystemCommand(switch (robotState) {
-			case STAY_IN_PLACE -> stayInPlace();
-			case NEUTRAL -> neutral();
-		}, robotState);
-	}
-
 	public Command driveWith(RobotState state, Command command) {
 		Command swerveDriveCommand = CommandUtils.dynamicChooseBetweenTwoCommands(
 			() -> isInDefenceMode,
 			swerve.getCommandsBuilder().pointWheelsInX(),
 			swerve.getCommandsBuilder().driveByDriversInputs(state.getSwerveState())
 		);
-		Command wantedCommand = command.deadlineFor(swerveDriveCommand);
-		return asSubsystemCommand(wantedCommand, state);
+		return command.deadlineFor(swerveDriveCommand);
 	}
 
 	public Command driveWithChangingState(RobotState state, Command command, Supplier<SwerveState> swerveState) {
@@ -70,12 +59,11 @@ public class RobotCommander extends StateHandler<RobotState> {
 			swerve.getCommandsBuilder().pointWheelsInX(),
 			swerve.getCommandsBuilder().driveByDriversInputsWithChangingState(() -> swerveState.get())
 		);
-		Command wantedCommand = command.deadlineFor(swerveDriveCommand);
-		return asSubsystemCommand(wantedCommand, state);
+		return command.deadlineFor(swerveDriveCommand);
 	}
 
 	public Command driveWith(RobotState state) {
-		return driveWith(state, setState(state));
+		return driveWith(state, setStateInstantCommand(state));
 	}
 
 	private Command stayInPlace() {
@@ -86,22 +74,15 @@ public class RobotCommander extends StateHandler<RobotState> {
 		return new ParallelCommandGroup();
 	}
 
-	private Command asSubsystemCommand(Command command, RobotState state) {
-		return new ParallelCommandGroup(
-			asSubsystemCommand(command, state.name()),
-			new InstantCommand(() -> currentState = state),
-			new InstantCommand(() -> Logger.recordOutput(logPath + "/CurrentState", state))
-		);
-	}
-
 	private Command endState(RobotState state) {
 		return switch (state) {
 			case STAY_IN_PLACE -> driveWith(RobotState.STAY_IN_PLACE);
-			case NEUTRAL -> driveWith(RobotState.NEUTRAL);
+			default -> driveWith(RobotState.DRIVE);
 		};
 	}
 
 	public void setIsInDefenceMode(Boolean isInDefenceMode) {
 		this.isInDefenceMode = isInDefenceMode;
 	}
+
 }
