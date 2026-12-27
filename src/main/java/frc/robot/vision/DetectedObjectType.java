@@ -1,16 +1,25 @@
 package frc.robot.vision;
 
-import java.util.Optional;
+import java.util.OptionalDouble;
 
-public enum DetectedObjectType {
-	;
+/** Season-defined physical properties shared by all models that recognize this object. */
+public record DetectedObjectType(String name, double centerHeightFromFloorMeters, OptionalDouble widthMeters) {
 
-	private final String name;
-	private final double centerHeightFromFloorMeters;
+	public DetectedObjectType(String name, double centerHeightFromFloorMeters) {
+		this(name, centerHeightFromFloorMeters, OptionalDouble.empty());
+	}
 
-	DetectedObjectType(String name, double centerHeightFromFloorMeters) {
-		this.name = name;
-		this.centerHeightFromFloorMeters = centerHeightFromFloorMeters;
+	public DetectedObjectType {
+		if (
+			name == null
+				|| name.isBlank()
+				|| !Double.isFinite(centerHeightFromFloorMeters)
+				|| centerHeightFromFloorMeters < 0
+				|| widthMeters == null
+				|| widthMeters.isPresent() && (!Double.isFinite(widthMeters.getAsDouble()) || widthMeters.getAsDouble() <= 0)
+		) {
+			throw new IllegalArgumentException("Invalid physical properties for " + name);
+		}
 	}
 
 	public String getName() {
@@ -19,15 +28,6 @@ public enum DetectedObjectType {
 
 	public double getCenterHeightFromFloorMeters() {
 		return centerHeightFromFloorMeters;
-	}
-
-	public static Optional<DetectedObjectType> getByName(String name) {
-		for (DetectedObjectType detectedObjectType : values()) {
-			if (detectedObjectType.name.equals(name)) {
-				return Optional.of(detectedObjectType);
-			}
-		}
-		return Optional.empty();
 	}
 
 }

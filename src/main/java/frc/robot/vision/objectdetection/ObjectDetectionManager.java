@@ -2,6 +2,11 @@ package frc.robot.vision.objectdetection;
 
 import frc.robot.vision.DetectedObjectObservation;
 import frc.robot.vision.interfaces.ObjectDetector;
+import frc.robot.vision.objectdetection.ObjectDetectionProcessor.Result;
+import frc.robot.vision.objectdetection.configuration.ObjectDetectionConfig;
+import frc.robot.vision.objectdetection.configuration.ObjectDetectionConfig.Limits;
+import frc.robot.vision.objectdetection.filters.DetectionRejectionReason;
+import frc.robot.vision.objectdetection.observations.ObjectBearing;
 import frc.robot.vision.objectdetection.interfaces.ObjectDetectionIO;
 import frc.robot.vision.objectdetection.interfaces.ObjectDetectionIO.InputStatus;
 import frc.robot.vision.objectdetection.interfaces.ObjectDetectionInputsAutoLogged;
@@ -22,20 +27,31 @@ import java.util.function.Function;
 public class ObjectDetectionManager implements ObjectDetector {
 
 	/** A camera and its independent acceptance limits. The processor runs once per accepted, nonempty frame. */
-	public record Source(
-		ObjectDetectionIO io,
-		int expectedPipelineIndex,
-		double maximumAgeSeconds,
-		int maximumDetections,
-		Function<ObjectDetectionFrame, List<DetectedObjectObservation>> processFrame
-	) {
+	public record Source(ObjectDetectionIO io, Limits limits, Function<ObjectDetectionFrame, Result> processFrame) {
+
+		public Source(ObjectDetectionIO io, ObjectDetectionConfig config) {
+			this(io, config.limits(), new ObjectDetectionProcessor(config)::processFrame);
+		}
+
+		public Source(
+			ObjectDetectionIO io,
+			int pipeline,
+			double maximumAgeSeconds,
+			int maximumDetections,
+			Function<ObjectDetectionFrame, List<DetectedObjectObservation>> processor
+		) {
+			this(
+				io,
+				new Limits(pipeline, maximumAgeSeconds, maximumDetections),
+				frame -> new Result(processor.apply(frame), List.of(), List.of(), Map.of())
+			);
+			Objects.requireNonNull(processor);
+		}
 
 		public Source {
 			Objects.requireNonNull(io);
+			Objects.requireNonNull(limits);
 			Objects.requireNonNull(processFrame);
-			if (expectedPipelineIndex < 0 || !Double.isFinite(maximumAgeSeconds) || maximumAgeSeconds <= 0 || maximumDetections <= 0) {
-				throw new IllegalArgumentException("Invalid object detection limits for " + io.getName());
-			}
 		}
 
 	}
@@ -77,16 +93,33 @@ public class ObjectDetectionManager implements ObjectDetector {
 	}
 
 	public void update() {
+		if (sources.isEmpty()) {
+			return;
+		}
+		long start = System.nanoTime();
 		double nowSeconds = clock.getAsDouble();
 		for (SourceState source : sources.values()) {
 			source.update(nowSeconds);
 		}
-		observations = sources.values().stream().flatMap(source -> source.observations.stream()).toList();
+		observations = sources.values().stream().flatMap(source -> source.result.observations().stream()).toList();
+		Logger.recordOutput("ObjectDetection/UpdateMilliseconds", (System.nanoTime() - start) / 1e6);
 	}
 
 	@Override
 	public List<DetectedObjectObservation> getRobotRelativeObjectTranslations() {
 		return observations;
+	}
+
+	public List<ObjectBearing> getBearings() {
+		return sources.values().stream().flatMap(source -> source.result.bearings().stream()).toList();
+	}
+
+	public List<ObjectBearing> getClusters() {
+		return sources.values().stream().flatMap(source -> source.result.clusters().stream()).toList();
+	}
+
+	public Map<DetectionRejectionReason, Integer> getRejections(String sourceName) {
+		return getSource(sourceName).result.rejections();
 	}
 
 	public Optional<ObjectDetectionFrame> getLatestFrame(String sourceName) {
@@ -112,13 +145,14 @@ public class ObjectDetectionManager implements ObjectDetector {
 		private final Source source;
 		private final ObjectDetectionInputsAutoLogged inputs;
 
+		private long droppedFrames;
 		private long session = -1;
 		private long lastFrameID = -1;
 		private long lastPublishMicros = -1;
 		private double lastCaptureTimeSeconds = Double.NEGATIVE_INFINITY;
 		private SourceStatus status = SourceStatus.NO_UPDATE;
 		private ObjectDetectionFrame latestFrame;
-		private List<DetectedObjectObservation> observations = List.of();
+		private Result result = Result.EMPTY;
 
 		private SourceState(String name, Source source) {
 			this.name = name;
@@ -128,6 +162,7 @@ public class ObjectDetectionManager implements ObjectDetector {
 		}
 
 		private void update(double nowSeconds) {
+			Result previous = result;
 			inputs.beginPoll();
 			try {
 				source.io().updateInputs(inputs, nowSeconds);
@@ -135,7 +170,7 @@ public class ObjectDetectionManager implements ObjectDetector {
 				inputs.status = InputStatus.IO_ERROR;
 				Logger.recordOutput(logPath + "/LastIOError", exception.toString());
 			}
-			inputs.validateForLogging(source.maximumDetections());
+			inputs.validateForLogging(source.limits().maximumDetections());
 			Logger.processInputs(logPath + "/Inputs", inputs);
 
 			status = checkFrame(nowSeconds);
@@ -151,6 +186,16 @@ public class ObjectDetectionManager implements ObjectDetector {
 				status = SourceStatus.STALE;
 			}
 			Logger.recordOutput(logPath + "/Status", status);
+			Logger.recordOutput(logPath + "/AgeSeconds", latestFrame == null ? Double.NaN : nowSeconds - latestFrame.captureTimeSeconds());
+			if (previous != result || status == SourceStatus.EMPTY_FRAME) {
+				ObjectDetectionLog.recordObservations(logPath + "/Observations", result.observations());
+				Logger.recordOutput(logPath + "/Accepted", result.observations().size());
+				Logger.recordOutput(logPath + "/Clusters", result.clusters().size());
+				Logger.recordOutput(logPath + "/DroppedFrames", droppedFrames);
+				for (DetectionRejectionReason reason : DetectionRejectionReason.values()) {
+					Logger.recordOutput(logPath + "/Rejected/" + reason, result.rejections().getOrDefault(reason, 0));
+				}
+			}
 		}
 
 		private SourceStatus checkFrame(double nowSeconds) {
@@ -193,7 +238,7 @@ public class ObjectDetectionManager implements ObjectDetector {
 			if (inputs.frameID < lastFrameID || inputs.publishMicros < lastPublishMicros) {
 				return SourceStatus.OUT_OF_ORDER;
 			}
-			if (inputs.pipelineIndex != source.expectedPipelineIndex()) {
+			if (inputs.pipelineIndex != source.limits().expectedPipelineIndex()) {
 				return SourceStatus.WRONG_PIPELINE;
 			}
 			if (inputs.frameID == lastFrameID) {
@@ -202,7 +247,7 @@ public class ObjectDetectionManager implements ObjectDetector {
 			if (inputs.publishMicros == lastPublishMicros) {
 				return SourceStatus.OUT_OF_ORDER;
 			}
-			if (inputs.classIDs.length > source.maximumDetections()) {
+			if (inputs.classIDs.length > source.limits().maximumDetections()) {
 				return SourceStatus.OVERFLOW;
 			}
 			if (!inputs.hasValidLayout() || !hasValidTime(nowSeconds)) {
@@ -218,16 +263,23 @@ public class ObjectDetectionManager implements ObjectDetector {
 		}
 
 		private void acceptFrame() {
+			if (lastFrameID >= 0) {
+				droppedFrames += inputs.frameID - lastFrameID - 1;
+				double interval = inputs.captureTimeSeconds - lastCaptureTimeSeconds;
+				if (interval > 0) {
+					Logger.recordOutput(logPath + "/FramesPerSecond", 1 / interval);
+				}
+			}
 			lastFrameID = inputs.frameID;
 			lastPublishMicros = inputs.publishMicros;
 			lastCaptureTimeSeconds = inputs.captureTimeSeconds;
 			latestFrame = inputs.toFrame(name);
 			if (latestFrame.detections().isEmpty()) {
-				observations = List.of();
+				result = Result.EMPTY;
 				return;
 			}
 			try {
-				observations = List.copyOf(source.processFrame().apply(latestFrame));
+				result = Objects.requireNonNull(source.processFrame().apply(latestFrame));
 			} catch (RuntimeException exception) {
 				clearSnapshot();
 				status = SourceStatus.PROCESSING_ERROR;
@@ -246,12 +298,12 @@ public class ObjectDetectionManager implements ObjectDetector {
 		}
 
 		private boolean isExpired(double captureTimeSeconds, double nowSeconds) {
-			return nowSeconds >= captureTimeSeconds + source.maximumAgeSeconds();
+			return nowSeconds >= captureTimeSeconds + source.limits().maximumAgeSeconds();
 		}
 
 		private void clearSnapshot() {
 			latestFrame = null;
-			observations = List.of();
+			result = Result.EMPTY;
 		}
 
 	}
