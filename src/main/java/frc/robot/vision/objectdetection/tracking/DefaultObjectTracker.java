@@ -23,6 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.DoubleFunction;
 import java.util.function.Supplier;
 
@@ -82,14 +83,13 @@ public class DefaultObjectTracker implements ObjectTracker {
 
 		var poses = new HashMap<Double, Optional<Pose2d>>();
 		observations.stream().sorted(ObjectAssociation.OBSERVATION_ORDER).forEach(observation -> enqueue(observation, nowSeconds, poses));
-		while (
-			!pending.isEmpty() && pending.peek().time() + config.alignment().windowSeconds() + config.alignment().delaySeconds() <= nowSeconds
-		) {
+		var alignment = config.alignment();
+		while (!pending.isEmpty() && pending.peek().time() + alignment.windowSeconds() + alignment.delaySeconds() <= nowSeconds) {
 			processWindow();
 		}
 		// A capture inside the delivery budget can still be in flight or queued. Only retain private matching state.
 		// Never expose an expired track or associate a capture taken after expiration.
-		double processedThrough = nowSeconds - config.alignment().windowSeconds() - config.alignment().delaySeconds();
+		double processedThrough = nowSeconds - alignment.windowSeconds() - alignment.delaySeconds();
 		tracks.removeIf(track -> track.expired(processedThrough));
 		confirmed = tracks.stream()
 			.filter(track -> !track.expired(nowSeconds) && track.hits >= config.confirmationHits())
@@ -138,21 +138,20 @@ public class DefaultObjectTracker implements ObjectTracker {
 	private void processWindow() {
 		double start = pending.peek().time();
 		double end = start + config.alignment().windowSeconds();
-		var batch = new ArrayList<Measurement>();
-		var times = new HashMap<String, Double>();
+		var byCamera = new TreeMap<String, List<Measurement>>();
 		while (!pending.isEmpty() && pending.peek().time() <= end) {
 			Measurement measurement = pending.peek();
-			Double time = times.putIfAbsent(measurement.source(), measurement.time());
-			if (time != null && time != measurement.time()) {
+			var frame = byCamera.computeIfAbsent(measurement.source(), name -> new ArrayList<>());
+			if (!frame.isEmpty() && frame.get(0).time() != measurement.time()) {
 				// A second exposure from this camera starts a separate tracking update.
 				end = Math.nextDown(measurement.time());
 				break;
 			}
 			pendingKeys.remove(measurement.observation().key());
-			batch.add(pending.remove());
+			frame.add(pending.remove());
 		}
 		closedThrough = end;
-		var groups = ObjectAssociation.group(batch, config.alignment().distanceMeters());
+		var groups = ObjectAssociation.group(byCamera.values(), config.alignment().distanceMeters());
 		tracks.removeIf(track -> track.expired(start));
 		int[] matches = ObjectAssociation.match(tracks, groups, Track::distance);
 		for (int i = 0; i < groups.size(); i++) {

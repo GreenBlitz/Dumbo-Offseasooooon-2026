@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
-import java.util.TreeMap;
 import java.util.function.ToDoubleBiFunction;
 
 final class ObjectAssociation {
@@ -44,13 +43,9 @@ final class ObjectAssociation {
 	private ObjectAssociation() {}
 
 	/** Consume one camera at a time. Two detections in one image can never merge with each other. */
-	static List<Group> group(List<Measurement> batch, double distanceMeters) {
-		var cameras = new TreeMap<String, List<Measurement>>();
-		for (Measurement measurement : batch) {
-			cameras.computeIfAbsent(measurement.source(), name -> new ArrayList<>()).add(measurement);
-		}
+	static List<Group> group(Iterable<List<Measurement>> frames, double distanceMeters) {
 		var groups = new ArrayList<Group>();
-		for (var measurements : cameras.values()) {
+		for (var measurements : frames) {
 			int[] matches = match(groups, measurements, (group, measurement) -> {
 				if (!group.best.observation.type().equals(measurement.observation.type())) {
 					return Double.POSITIVE_INFINITY;

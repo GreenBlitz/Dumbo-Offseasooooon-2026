@@ -116,16 +116,10 @@ public class SimObjectDetectionIO implements ObjectDetectionIO {
 			}
 		}
 		if (random.nextDouble() < settings.falsePositiveProbability()) {
-			detections.add(
-				measurement(
-					falsePositiveClass,
-					random.nextDouble(),
-					random.nextDouble() * settings.widthPixels(),
-					random.nextDouble() * settings.heightPixels(),
-					10,
-					10
-				)
-			);
+			double score = random.nextDouble();
+			double x = random.nextDouble() * settings.widthPixels();
+			double y = random.nextDouble() * settings.heightPixels();
+			detections.add(measurement(falsePositiveClass, score, x, y, 10, 10));
 		}
 		inputs.frameID = frame;
 		inputs.captureTimeSeconds = capture;
@@ -159,15 +153,12 @@ public class SimObjectDetectionIO implements ObjectDetectionIO {
 		double bottom = Math.min(settings.heightPixels(), y + height / 2);
 		var box = BoundingBox.fromEdges(left, top, right, bottom);
 		double area = 100 * box.widthPixels() * box.heightPixels() / settings.widthPixels() / settings.heightPixels();
-		return new RawObjectDetection(
-			id,
-			OptionalDouble.of(confidence),
-			angle(x, settings.widthPixels()),
-			angle(y, settings.heightPixels()),
-			area,
-			Optional.of(box),
-			config.model().classMapping().containsKey(id) ? Optional.of(config.model().expectedLabel(id)) : Optional.empty()
-		);
+		double yaw = angle(x, settings.widthPixels());
+		double pitch = angle(y, settings.heightPixels());
+		Optional<String> label = config.model().classMapping().containsKey(id)
+			? Optional.of(config.model().expectedLabel(id))
+			: Optional.empty();
+		return new RawObjectDetection(id, OptionalDouble.of(confidence), yaw, pitch, area, Optional.of(box), label);
 	}
 
 	private double angle(double pixel, int resolution) {

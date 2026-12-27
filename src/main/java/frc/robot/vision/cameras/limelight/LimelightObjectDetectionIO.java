@@ -1,8 +1,7 @@
 package frc.robot.vision.cameras.limelight;
 
-import edu.wpi.first.networktables.NetworkTable;
-import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.networktables.PubSubOption;
+import edu.wpi.first.networktables.StringSubscriber;
 import edu.wpi.first.networktables.TimestampedString;
 import edu.wpi.first.wpilibj.Timer;
 import frc.robot.vision.cameras.limelight.LimelightDetectorJsonDecoder.DecodeResult;
@@ -15,8 +14,6 @@ import frc.utils.time.TimeUtil;
 
 import java.util.Objects;
 import java.util.function.DoubleSupplier;
-import java.util.function.Function;
-import java.util.function.Supplier;
 
 /** Read-only connection to a dedicated Limelight. Hailo inference and pipeline selection stay on the camera. */
 public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoCloseable {
@@ -40,6 +37,12 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 	/** Select from a known capture at the configured output resolution. Never infer units from one target. */
 	public record ImageConvention(CornerOrigin corners, VerticalAngle verticalAngle, AreaUnit area) {
 
+		private static final ImageConvention DEFAULT = new ImageConvention(
+			CornerOrigin.TOP_LEFT,
+			VerticalAngle.POSITIVE_DOWN,
+			AreaUnit.FRACTION
+		);
+
 		public ImageConvention {
 			Objects.requireNonNull(corners);
 			Objects.requireNonNull(verticalAngle);
@@ -60,15 +63,7 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 
 		/** Previous top-left convention, for cameras already calibrated with these units. */
 		public Profile(String pipeline, int width, int height, int maxCharacters, int maxDetections, double timeoutSeconds) {
-			this(
-				pipeline,
-				width,
-				height,
-				maxCharacters,
-				maxDetections,
-				timeoutSeconds,
-				new ImageConvention(CornerOrigin.TOP_LEFT, VerticalAngle.POSITIVE_DOWN, AreaUnit.FRACTION)
-			);
+			this(pipeline, width, height, maxCharacters, maxDetections, timeoutSeconds, ImageConvention.DEFAULT);
 		}
 
 		/** Use the template's neural pipeline and share the payload limit with the processor. */
@@ -94,73 +89,34 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 
 	}
 
-	record TransportSample(String payload, long publishMicros, boolean publisherPresent) {}
-
-	private record Publication(long micros, DecodeResult frame) {
-
-		double captureSeconds() {
-			return Conversions.microSecondsToSeconds(micros) - frame.latencySeconds();
-		}
-
-	}
-
-	private record FrameStamp(long publishMicros, long uptimeMicros, long id, double captureSeconds, int pipelineIndex) {
-
-		boolean follows(FrameStamp previous) {
-			return publishMicros > previous.publishMicros
-				&& uptimeMicros > previous.uptimeMicros
-				&& id > previous.id
-				&& captureSeconds >= previous.captureSeconds;
-		}
-
-		// Allow timing jitter across the independent camera and robot clocks.
-		boolean bootedAfter(long previousPublishMicros) {
-			return uptimeMicros - 1_000_000L <= publishMicros - previousPublishMicros;
-		}
-
-	}
-
 	private final String name;
 	private final Profile profile;
 	private final DoubleSupplier liveClock;
-	private final Supplier<TransportSample> read;
-	private final Runnable close;
-	private TransportSample handled;
-	private Publication deferred;
+	private final StringSubscriber subscriber;
+	private TimestampedString handled;
+	private DecodeResult deferred;
 	private long blockedThroughMicros;
 	private long session;
 	private long bootAfterMicros = -1;
 	private long lastWrongModeMicros = -1;
-	private FrameStamp previous;
-	private FrameStamp restartCandidate;
+	private DecodeResult previous;
+	private DecodeResult restartCandidate;
 	private boolean disconnected;
 
 	public LimelightObjectDetectionIO(String name, Profile profile) {
-		this(LimelightHelpers::getLimelightNTTable, name, profile, Timer::getFPGATimestamp);
+		this.name = ObjectDetectionIO.validateName(name);
+		this.profile = Objects.requireNonNull(profile);
+		liveClock = Timer::getFPGATimestamp;
+		subscriber = LimelightHelpers.getLimelightNTTable(name)
+			.getStringTopic("json")
+			.subscribe("", PubSubOption.periodic(TimeUtil.DEFAULT_CYCLE_TIME_SECONDS));
 	}
 
-	LimelightObjectDetectionIO(NetworkTableInstance nt, String name, Profile profile, DoubleSupplier liveClock) {
-		this(nt::getTable, name, profile, liveClock);
-	}
-
-	private LimelightObjectDetectionIO(Function<String, NetworkTable> table, String name, Profile profile, DoubleSupplier liveClock) {
+	LimelightObjectDetectionIO(String name, Profile profile, DoubleSupplier liveClock, StringSubscriber subscriber) {
 		this.name = ObjectDetectionIO.validateName(name);
 		this.profile = Objects.requireNonNull(profile);
 		this.liveClock = liveClock;
-		var subscriber = table.apply(name).getStringTopic("json").subscribe("", PubSubOption.periodic(TimeUtil.DEFAULT_CYCLE_TIME_SECONDS));
-		read = () -> {
-			TimestampedString sample = subscriber.getAtomic();
-			return new TransportSample(sample.value, sample.timestamp, subscriber.exists());
-		};
-		close = subscriber::close;
-	}
-
-	LimelightObjectDetectionIO(String name, Profile profile, DoubleSupplier liveClock, Supplier<TransportSample> read, Runnable close) {
-		this.name = ObjectDetectionIO.validateName(name);
-		this.profile = Objects.requireNonNull(profile);
-		this.liveClock = liveClock;
-		this.read = read;
-		this.close = close;
+		this.subscriber = subscriber;
 	}
 
 	@Override
@@ -177,14 +133,14 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 	public void updateInputs(ObjectDetectionInputs inputs, double loopSeconds) {
 		inputs.beginPoll();
 		inputs.session = session;
-		TransportSample sample = read.get();
+		TimestampedString sample = subscriber.getAtomic();
 		// AdvantageKit freezes the loop clock before this read. A publication may be newer than the loop while capture is older.
 		double now = liveClock.getAsDouble();
-		long micros = sample.publishMicros();
+		long micros = sample.timestamp;
 		double published = Conversions.microSecondsToSeconds(micros);
-		boolean startup = micros == 0 && (sample.payload() == null || sample.payload().isEmpty());
+		boolean startup = micros == 0 && (sample.value == null || sample.value.isEmpty());
 		if (
-			!sample.publisherPresent()
+			!subscriber.exists()
 				|| startup
 				|| micros > 0 && (micros <= blockedThroughMicros || now >= published + profile.connectionTimeoutSeconds())
 		) {
@@ -197,35 +153,34 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 			return;
 		}
 		inputs.connected = true;
-		// Keep one decoded exposure when the camera is consistently ahead of the loop clock.
-		// A newer eligible publication supersedes it. Disconnects and invalid packets clear it.
-		Publication ready = deferred;
-		if (!sample.equals(handled)) {
+		// Prefer the newest eligible exposure. Keep at most one newer exposure for the next loop.
+		DecodeResult ready = null;
+		if (deferred != null && deferred.captureSeconds() <= loopSeconds) {
+			ready = deferred;
+			deferred = null;
+		}
+		if (handled == null || micros != handled.timestamp || !Objects.equals(sample.value, handled.value)) {
 			handled = sample;
 			deferred = null;
 			if (micros <= 0 || !Double.isFinite(now) || published > now) {
 				inputs.status = InputStatus.MALFORMED;
 				return;
 			}
-			var latest = new Publication(micros, LimelightDetectorJsonDecoder.decode(sample.payload(), profile));
-			if (latest.frame().status() == InputStatus.FRAME && latest.captureSeconds() > loopSeconds) {
+			var latest = LimelightDetectorJsonDecoder.decode(sample.value, profile, micros);
+			if (latest.status() == InputStatus.FRAME && latest.captureSeconds() > loopSeconds) {
 				deferred = latest;
 			} else {
 				ready = latest;
 			}
-		} else if (ready != null && ready.captureSeconds() <= loopSeconds) {
-			deferred = null;
 		}
-		if (ready == null || ready.frame().status() == InputStatus.FRAME && ready.captureSeconds() > loopSeconds) {
-			return;
+		if (ready != null) {
+			accept(inputs, ready);
 		}
-		accept(inputs, ready);
 	}
 
-	private void accept(ObjectDetectionInputs inputs, Publication publication) {
-		long micros = publication.micros();
-		double capture = publication.captureSeconds();
-		var decoded = publication.frame();
+	private void accept(ObjectDetectionInputs inputs, DecodeResult decoded) {
+		long micros = decoded.publishMicros();
+		double capture = decoded.captureSeconds();
 		inputs.pipelineIndex = decoded.pipelineIndex();
 		inputs.frameID = decoded.frameID();
 		inputs.publishMicros = micros;
@@ -240,36 +195,34 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 			inputs.status = InputStatus.MALFORMED;
 			return;
 		}
-		inputs.session = sessionFor(new FrameStamp(micros, decoded.cameraUptimeMicros(), decoded.frameID(), capture, decoded.pipelineIndex()));
+		inputs.session = sessionFor(decoded);
 		inputs.captureTimeSeconds = capture;
 		inputs.latencySeconds = decoded.latencySeconds();
 		inputs.timestampOrigin = TimestampOrigin.PUBLICATION_MINUS_LATENCY;
 		inputs.setDetections(decoded.detections(), decoded.malformedIndices());
 	}
 
-	private long sessionFor(FrameStamp next) {
+	private long sessionFor(DecodeResult next) {
 		if (bootAfterMicros >= 0 && !next.bootedAfter(bootAfterMicros)) {
 			return session - 1;
 		}
 		// Pipelines can have independent frame counters even while camera uptime keeps advancing.
-		if (next.publishMicros <= lastWrongModeMicros) {
+		if (next.publishMicros() <= lastWrongModeMicros) {
 			return session;
 		}
 		if (
 			previous != null
-				&& next.publishMicros > previous.publishMicros
-				&& (previous.publishMicros < lastWrongModeMicros || previous.pipelineIndex != next.pipelineIndex)
+				&& next.publishMicros() > previous.publishMicros()
+				&& (previous.publishMicros() < lastWrongModeMicros || previous.pipelineIndex() != next.pipelineIndex())
 		) {
-			previous = null;
 			session++;
-		}
-		if (previous != null && !next.follows(previous)) {
+		} else if (previous != null && !next.follows(previous)) {
 			if (
-				next.publishMicros <= previous.publishMicros
-					|| next.captureSeconds < previous.captureSeconds
-					|| next.uptimeMicros >= previous.uptimeMicros
-					|| next.id > previous.id
-					|| !next.bootedAfter(previous.publishMicros)
+				next.publishMicros() <= previous.publishMicros()
+					|| next.captureSeconds() < previous.captureSeconds()
+					|| next.cameraUptimeMicros() >= previous.cameraUptimeMicros()
+					|| next.frameID() > previous.frameID()
+					|| !next.bootedAfter(previous.publishMicros())
 			) {
 				return session;
 			}
@@ -278,7 +231,7 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 				restartCandidate = next;
 				return session;
 			}
-			bootAfterMicros = previous.publishMicros;
+			bootAfterMicros = previous.publishMicros();
 			session++;
 		}
 		previous = next;
@@ -289,7 +242,7 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 
 	@Override
 	public void close() {
-		close.run();
+		subscriber.close();
 	}
 
 }

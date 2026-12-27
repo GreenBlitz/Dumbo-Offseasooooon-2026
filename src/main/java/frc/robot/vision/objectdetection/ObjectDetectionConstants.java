@@ -32,20 +32,6 @@ public final class ObjectDetectionConstants {
 		BiFunction<String, ObjectDetectionConfig, ObjectDetectionIO> simulation
 	) {}
 
-	private record ReplayIO(String name) implements ObjectDetectionIO {
-
-		@Override
-		public String getName() {
-			return name;
-		}
-
-		@Override
-		public void updateInputs(ObjectDetectionInputs inputs) {
-			// AdvantageKit fills the inputs from the original camera's log path in processInputs.
-		}
-
-	}
-
 	private ObjectDetectionConstants() {}
 
 	public static ObjectDetectionManager create(RobotType mode, Supplier<Optional<TimedValue<Pose2d>>> poseSample) {
@@ -88,19 +74,18 @@ public final class ObjectDetectionConstants {
 					throw new IllegalArgumentException("Duplicate camera name");
 				}
 				var config = camera.config().get();
-				for (var type : config.model().classMapping().values()) {
-					ObjectModelConfig.validateType(types, type);
-				}
-				var io = switch (mode) {
+				var definitions = config.model().classMapping().values();
+				definitions.forEach(type -> ObjectModelConfig.validateType(types, type));
+				ObjectDetectionIO io = switch (mode) {
 					case REAL -> camera.real().apply(name, config);
 					case SIMULATION -> camera.simulation().apply(name, config);
-					case REPLAY -> new ReplayIO(name);
+					case REPLAY -> () -> name;
 				};
 				if (!name.equals(io.getName())) {
 					throw new IllegalArgumentException("IO name does not match camera name");
 				}
 				sources.add(new Source(io, config));
-				types.addAll(config.model().classMapping().values());
+				types.addAll(definitions);
 				names.add(name);
 				Logger.recordOutput("ObjectDetection/Cameras/" + name + "/Model", config.model().modelName());
 			} catch (RuntimeException exception) {

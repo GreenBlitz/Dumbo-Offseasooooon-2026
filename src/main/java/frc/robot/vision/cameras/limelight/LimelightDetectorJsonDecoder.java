@@ -45,6 +45,7 @@ final class LimelightDetectorJsonDecoder {
 
 	record DecodeResult(
 		InputStatus status,
+		long publishMicros,
 		int pipelineIndex,
 		long frameID,
 		long cameraUptimeMicros,
@@ -53,8 +54,24 @@ final class LimelightDetectorJsonDecoder {
 		List<Integer> malformedIndices
 	) {
 
-		private DecodeResult(InputStatus status, int pipeline, long frame) {
-			this(status, pipeline, frame, -1, 0, List.of(), List.of());
+		private DecodeResult(InputStatus status, long micros, int pipeline, long frame) {
+			this(status, micros, pipeline, frame, -1, 0, List.of(), List.of());
+		}
+
+		double captureSeconds() {
+			return Conversions.microSecondsToSeconds(publishMicros) - latencySeconds;
+		}
+
+		boolean follows(DecodeResult previous) {
+			return publishMicros > previous.publishMicros
+				&& cameraUptimeMicros > previous.cameraUptimeMicros
+				&& frameID > previous.frameID
+				&& captureSeconds() >= previous.captureSeconds();
+		}
+
+		boolean bootedAfter(long previousMicros) {
+			// Allow timing jitter across the independent camera and robot clocks.
+			return cameraUptimeMicros - 1_000_000L <= publishMicros - previousMicros;
 		}
 
 	}
@@ -62,8 +79,12 @@ final class LimelightDetectorJsonDecoder {
 	private LimelightDetectorJsonDecoder() {}
 
 	static DecodeResult decode(String payload, Profile profile) {
+		return decode(payload, profile, 0);
+	}
+
+	static DecodeResult decode(String payload, Profile profile, long micros) {
 		if (payload != null && payload.length() > profile.maxPayloadCharacters()) {
-			return new DecodeResult(InputStatus.OVERFLOW, -1, -1);
+			return new DecodeResult(InputStatus.OVERFLOW, micros, -1, -1);
 		}
 		int pipeline = -1;
 		long frame = -1;
@@ -74,13 +95,13 @@ final class LimelightDetectorJsonDecoder {
 			frame = data.fidx;
 			require(data.type != null && data.type.isTextual() && !data.type.textValue().isBlank());
 			if (!profile.expectedPipelineType().equals(data.type.textValue())) {
-				return new DecodeResult(InputStatus.WRONG_PIPELINE, pipeline, frame);
+				return new DecodeResult(InputStatus.WRONG_PIPELINE, micros, pipeline, frame);
 			}
 			require(data.ts_us != null && data.ts_us >= 0 && data.cl != null && data.cl >= 0 && data.tl != null && data.tl >= 0);
 			double latency = Conversions.milliSecondsToSeconds(data.cl + data.tl);
 			require(Double.isFinite(latency) && data.targets != null && data.v != null && data.v == (data.targets.isEmpty() ? 0 : 1));
 			if (data.targets.size() > profile.maxDetections()) {
-				return new DecodeResult(InputStatus.OVERFLOW, pipeline, frame);
+				return new DecodeResult(InputStatus.OVERFLOW, micros, pipeline, frame);
 			}
 
 			var detections = new ArrayList<RawObjectDetection>(data.targets.size());
@@ -94,9 +115,18 @@ final class LimelightDetectorJsonDecoder {
 			}
 			// A broken list must never look like a camera reporting a clear scene.
 			require(!detections.isEmpty() || malformed.isEmpty());
-			return new DecodeResult(InputStatus.FRAME, pipeline, frame, data.ts_us, latency, List.copyOf(detections), List.copyOf(malformed));
+			return new DecodeResult(
+				InputStatus.FRAME,
+				micros,
+				pipeline,
+				frame,
+				data.ts_us,
+				latency,
+				List.copyOf(detections),
+				List.copyOf(malformed)
+			);
 		} catch (JsonProcessingException | IllegalArgumentException exception) {
-			return new DecodeResult(InputStatus.MALFORMED, pipeline, frame);
+			return new DecodeResult(InputStatus.MALFORMED, micros, pipeline, frame);
 		}
 	}
 

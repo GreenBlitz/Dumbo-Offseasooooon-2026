@@ -5,6 +5,7 @@ import frc.robot.vision.objectdetection.observations.BoundingBox;
 import frc.robot.vision.objectdetection.observations.ObjectDetectionFrame;
 import frc.robot.vision.objectdetection.observations.ObjectDetectionFrame.TimestampOrigin;
 import frc.robot.vision.objectdetection.observations.RawObjectDetection;
+import frc.utils.math.ToleranceMath;
 import org.littletonrobotics.junction.AutoLog;
 
 import java.util.ArrayList;
@@ -13,6 +14,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
 
+/** A replay source supplies only its name. Live adapters also fill the per-loop inputs. */
+@FunctionalInterface
 public interface ObjectDetectionIO {
 
 	String getName();
@@ -26,7 +29,7 @@ public interface ObjectDetectionIO {
 	}
 
 	/** Report connection and session on each poll. Increase session on a confirmed restart. */
-	void updateInputs(ObjectDetectionInputs inputs);
+	default void updateInputs(ObjectDetectionInputs inputs) {}
 
 	/** Adapters with a live clock may defer exposures newer than the deterministic loop timestamp. */
 	default void updateInputs(ObjectDetectionInputs inputs, double loopSeconds) {
@@ -163,8 +166,7 @@ public interface ObjectDetectionIO {
 			return timestampOrigin != null
 				&& timestampOrigin != TimestampOrigin.UNKNOWN
 				&& Double.isFinite(captureTimeSeconds)
-				&& captureTimeSeconds >= 0
-				&& captureTimeSeconds <= nowSeconds
+				&& ToleranceMath.isInRange(captureTimeSeconds, 0, nowSeconds)
 				&& Double.isFinite(latencySeconds)
 				&& latencySeconds >= 0;
 		}
@@ -201,28 +203,14 @@ public interface ObjectDetectionIO {
 		public ObjectDetectionFrame toFrame(String source) {
 			var detections = new ArrayList<RawObjectDetection>(classIDs.length);
 			for (int i = 0; i < classIDs.length; i++) {
-				detections.add(
-					new RawObjectDetection(
-						classIDs[i],
-						hasConfidence[i] ? OptionalDouble.of(confidence[i]) : OptionalDouble.empty(),
-						yawRadians[i],
-						pitchRadians[i],
-						areaPercentage[i],
-						hasBox[i] ? Optional.of(getBoundingBox(i)) : Optional.empty(),
-						classLabels.length == 0 ? Optional.empty() : Optional.ofNullable(classLabels[i]).filter(label -> !label.isEmpty())
-					)
-				);
+				var score = hasConfidence[i] ? OptionalDouble.of(confidence[i]) : OptionalDouble.empty();
+				Optional<BoundingBox> box = hasBox[i] ? Optional.of(getBoundingBox(i)) : Optional.empty();
+				String name = classLabels.length == 0 ? "" : classLabels[i];
+				var label = Optional.ofNullable(name).filter(value -> !value.isEmpty());
+				detections.add(new RawObjectDetection(classIDs[i], score, yawRadians[i], pitchRadians[i], areaPercentage[i], box, label));
 			}
-			return new ObjectDetectionFrame(
-				source,
-				session,
-				frameID,
-				pipelineIndex,
-				captureTimeSeconds,
-				timestampOrigin,
-				detections,
-				malformedIndices.length == 0 ? List.of() : Arrays.stream(malformedIndices).boxed().toList()
-			);
+			List<Integer> skipped = malformedIndices.length == 0 ? List.of() : Arrays.stream(malformedIndices).boxed().toList();
+			return new ObjectDetectionFrame(source, session, frameID, pipelineIndex, captureTimeSeconds, timestampOrigin, detections, skipped);
 		}
 
 		private BoundingBox getBoundingBox(int index) {

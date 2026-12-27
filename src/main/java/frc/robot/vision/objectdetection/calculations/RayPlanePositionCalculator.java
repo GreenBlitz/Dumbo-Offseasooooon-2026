@@ -14,13 +14,9 @@ public class RayPlanePositionCalculator implements ObjectPositionCalculator {
 
 	@Override
 	public Optional<Translation3d> calculate(Pose3d camera, DetectedObjectType type, RawObjectDetection detection) {
-		return ObjectDetectionMath.robotRay(camera, detection).flatMap(ray -> {
-			if (Math.abs(ray.getZ()) <= PARALLEL_TOLERANCE * ray.getNorm()) {
-				return Optional.empty();
-			}
-			double scale = (type.centerHeightFromFloorMeters() - camera.getZ()) / ray.getZ();
-			return ObjectDetectionMath.project(camera, ray, scale);
-		});
+		double height = type.centerHeightFromFloorMeters() - camera.getZ();
+		return ObjectPositionCalculator
+			.project(camera, detection, ray -> Math.abs(ray.getZ()) <= PARALLEL_TOLERANCE * ray.getNorm() ? Double.NaN : height / ray.getZ());
 	}
 
 }

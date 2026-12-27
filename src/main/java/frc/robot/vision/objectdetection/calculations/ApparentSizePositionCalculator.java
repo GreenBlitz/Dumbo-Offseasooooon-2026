@@ -37,7 +37,7 @@ public record ApparentSizePositionCalculator(double focalLengthXPixels, int imag
 			return Optional.empty();
 		}
 		double depth = focalLengthXPixels * type.widthMeters().getAsDouble() / box.widthPixels();
-		return ObjectDetectionMath.robotRay(camera, detection).flatMap(ray -> ObjectDetectionMath.project(camera, ray, depth));
+		return ObjectPositionCalculator.project(camera, detection, ray -> depth);
 	}
 
 }

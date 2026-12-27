@@ -4,6 +4,7 @@ import edu.wpi.first.math.geometry.Pose3d;
 import frc.robot.vision.objectdetection.calculations.ApparentSizePositionCalculator;
 import frc.robot.vision.objectdetection.calculations.ObjectDetectionUncertainty;
 import frc.robot.vision.objectdetection.calculations.RayPlanePositionCalculator;
+import frc.robot.vision.objectdetection.filters.BoundingBoxFilter;
 import frc.robot.vision.objectdetection.filters.ObjectDetectionFilters;
 import frc.robot.vision.objectdetection.interfaces.ObjectPositionCalculator;
 
@@ -51,24 +52,20 @@ public record ObjectDetectionConfig(
 		if (filters.maximumErrorMeters().isPresent() && uncertainty.isEmpty()) {
 			throw new IllegalArgumentException("An error limit requires measured uncertainty");
 		}
-		for (var entry : filters.typeLimits().entrySet()) {
-			var type = entry.getKey();
+		boolean depthFromWidth = calculator instanceof ApparentSizePositionCalculator;
+		filters.typeLimits().forEach((type, thresholds) -> {
 			if (!model.classMapping().containsValue(type)) {
 				throw new IllegalArgumentException("Filter type missing from model " + type.name());
 			}
-			var box = entry.getValue().box();
-			if (box.isPresent() && mode == Mode.CLUSTER) {
+			var box = thresholds.box();
+			if (mode == Mode.CLUSTER && box.isPresent()) {
 				throw new IllegalArgumentException("Individual box filters cannot be used for clusters");
 			}
-			if (
-				box.isPresent()
-					&& box.get().widthCheck().isPresent()
-					&& (type.widthMeters().isEmpty() || calculator instanceof ApparentSizePositionCalculator)
-			) {
+			if (box.flatMap(BoundingBoxFilter::widthCheck).isPresent() && (type.widthMeters().isEmpty() || depthFromWidth)) {
 				throw new IllegalArgumentException("Width validation requires a known width and independent depth for " + type.name());
 			}
-		}
-		if (mode == Mode.INDIVIDUAL && calculator instanceof ApparentSizePositionCalculator) {
+		});
+		if (mode == Mode.INDIVIDUAL && depthFromWidth) {
 			if (model.classMapping().values().stream().anyMatch(type -> type.widthMeters().isEmpty())) {
 				throw new IllegalArgumentException("Apparent size requires a known width for every class");
 			}
