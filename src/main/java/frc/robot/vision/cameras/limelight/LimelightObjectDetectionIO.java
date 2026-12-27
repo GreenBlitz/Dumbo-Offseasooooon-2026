@@ -45,6 +45,14 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 
 	record TransportSample(String payload, long publishMicros, boolean publisherPresent) {}
 
+	private record Publication(long micros, DecodeResult frame) {
+
+		double captureSeconds() {
+			return Conversions.microSecondsToSeconds(micros) - frame.latencySeconds();
+		}
+
+	}
+
 	private record FrameStamp(long publishMicros, long uptimeMicros, long id, double captureSeconds) {
 
 		boolean follows(FrameStamp previous) {
@@ -67,6 +75,7 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 	private final Supplier<TransportSample> read;
 	private final Runnable close;
 	private TransportSample handled;
+	private Publication deferred;
 	private long blockedThroughMicros;
 	private long session;
 	private long bootAfterMicros = -1;
@@ -134,26 +143,40 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 				blockedThroughMicros = Math.max(blockedThroughMicros, micros);
 			}
 			disconnected = true;
+			deferred = null;
 			restartCandidate = null;
 			return;
 		}
 		inputs.connected = true;
-		if (sample.equals(handled)) {
-			return;
-		}
-		if (micros <= 0 || !Double.isFinite(now) || published > now) {
+		// Keep one decoded exposure when the camera is consistently ahead of the loop clock.
+		// A newer eligible publication supersedes it. Disconnects and invalid packets clear it.
+		Publication ready = deferred;
+		if (!sample.equals(handled)) {
 			handled = sample;
-			inputs.status = InputStatus.MALFORMED;
+			deferred = null;
+			if (micros <= 0 || !Double.isFinite(now) || published > now) {
+				inputs.status = InputStatus.MALFORMED;
+				return;
+			}
+			var latest = new Publication(micros, LimelightDetectorJsonDecoder.decode(sample.payload(), profile));
+			if (latest.frame().status() == InputStatus.FRAME && latest.captureSeconds() > loopSeconds) {
+				deferred = latest;
+			} else {
+				ready = latest;
+			}
+		} else if (ready != null && ready.captureSeconds() <= loopSeconds) {
+			deferred = null;
+		}
+		if (ready == null || ready.frame().status() == InputStatus.FRAME && ready.captureSeconds() > loopSeconds) {
 			return;
 		}
+		accept(inputs, ready);
+	}
 
-		DecodeResult decoded = LimelightDetectorJsonDecoder.decode(sample.payload(), profile);
-		double capture = published - decoded.latencySeconds();
-		if (decoded.status() == InputStatus.FRAME && capture > loopSeconds) {
-			// Leave this sample eligible next cycle. Do not give it an artificial capture time.
-			return;
-		}
-		handled = sample;
+	private void accept(ObjectDetectionInputs inputs, Publication publication) {
+		long micros = publication.micros();
+		double capture = publication.captureSeconds();
+		var decoded = publication.frame();
 		inputs.pipelineIndex = decoded.pipelineIndex();
 		inputs.frameID = decoded.frameID();
 		inputs.publishMicros = micros;
