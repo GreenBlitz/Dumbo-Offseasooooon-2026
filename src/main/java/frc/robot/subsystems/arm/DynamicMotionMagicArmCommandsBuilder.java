@@ -38,4 +38,15 @@ public class DynamicMotionMagicArmCommandsBuilder extends ArmCommandsBuilder {
 		);
 	}
 
+	public Command setTargetPosition(Supplier<Angle2d> positionSupplier, Angle2d maxVelocityAPS, Angle2d maxAccelerationAPSSquared) {
+		return arm.asSubsystemCommand(
+			new RunCommand(() -> arm.setTargetPosition(positionSupplier.get(), maxVelocityAPS, maxAccelerationAPSSquared)),
+			"Set target position with "
+				+ maxAccelerationAPSSquared
+				+ " acceleration per Second Squared and with "
+				+ maxVelocityAPS
+				+ " velocity per second to supplier"
+		);
+	}
+
 }
