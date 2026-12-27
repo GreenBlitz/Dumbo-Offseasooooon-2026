@@ -1,7 +1,8 @@
-package frc.robot.vision.objectdetection.observations;
+package frc.robot.vision.objectdetection.tracking;
 
 import edu.wpi.first.math.geometry.Translation2d;
 import frc.robot.vision.DetectedObjectType;
+import frc.robot.vision.objectdetection.ObjectDetectionFrame.DetectionKey;
 
 import java.util.List;
 

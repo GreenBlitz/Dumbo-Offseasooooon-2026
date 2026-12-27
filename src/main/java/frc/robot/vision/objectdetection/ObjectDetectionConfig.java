@@ -1,12 +1,8 @@
-package frc.robot.vision.objectdetection.configuration;
+package frc.robot.vision.objectdetection;
 
 import edu.wpi.first.math.geometry.Pose3d;
-import frc.robot.vision.objectdetection.calculations.ApparentSizePositionCalculator;
-import frc.robot.vision.objectdetection.calculations.ObjectDetectionUncertainty;
-import frc.robot.vision.objectdetection.calculations.RayPlanePositionCalculator;
-import frc.robot.vision.objectdetection.filters.BoundingBoxFilter;
-import frc.robot.vision.objectdetection.filters.ObjectDetectionFilters;
-import frc.robot.vision.objectdetection.interfaces.ObjectPositionCalculator;
+import frc.robot.vision.objectdetection.ObjectDetectionMath.ApparentSize;
+import frc.robot.vision.objectdetection.ObjectDetectionMath.PositionCalculator;
 
 import java.util.Objects;
 import java.util.Optional;
@@ -16,7 +12,7 @@ public record ObjectDetectionConfig(
 	Limits limits,
 	ObjectModelConfig model,
 	DoubleFunction<Optional<Pose3d>> mountAt,
-	ObjectPositionCalculator calculator,
+	PositionCalculator calculator,
 	ObjectDetectionFilters filters,
 	Optional<ObjectDetectionUncertainty> uncertainty,
 	Mode mode
@@ -38,7 +34,7 @@ public record ObjectDetectionConfig(
 	}
 
 	public ObjectDetectionConfig(Limits limits, ObjectModelConfig model, Pose3d camera, ObjectDetectionFilters filters) {
-		this(limits, model, fixedMount(camera), new RayPlanePositionCalculator(), filters, Optional.empty(), Mode.INDIVIDUAL);
+		this(limits, model, fixedMount(camera), ObjectDetectionMath::rayPlane, filters, Optional.empty(), Mode.INDIVIDUAL);
 	}
 
 	public ObjectDetectionConfig {
@@ -52,7 +48,7 @@ public record ObjectDetectionConfig(
 		if (filters.maximumErrorMeters().isPresent() && uncertainty.isEmpty()) {
 			throw new IllegalArgumentException("An error limit requires measured uncertainty");
 		}
-		boolean depthFromWidth = calculator instanceof ApparentSizePositionCalculator;
+		boolean depthFromWidth = calculator instanceof ApparentSize;
 		filters.typeLimits().forEach((type, thresholds) -> {
 			if (!model.classMapping().containsValue(type)) {
 				throw new IllegalArgumentException("Filter type missing from model " + type.name());
@@ -76,7 +72,7 @@ public record ObjectDetectionConfig(
 	}
 
 	public void validateResolution(int width, int height) {
-		if (calculator instanceof ApparentSizePositionCalculator size && (size.imageWidth() != width || size.imageHeight() != height)) {
+		if (calculator instanceof ApparentSize size && (size.imageWidth() != width || size.imageHeight() != height)) {
 			throw new IllegalArgumentException("Apparent-size calibration must match the detector image resolution");
 		}
 		for (var limits : filters.typeLimits().values()) {
@@ -92,7 +88,8 @@ public record ObjectDetectionConfig(
 		if (!Double.isFinite(camera.getTranslation().getNorm()) || !Double.isFinite(camera.getRotation().getQuaternion().norm())) {
 			throw new IllegalArgumentException("Non-finite camera mount");
 		}
-		return timestamp -> Optional.of(camera);
+		var mount = Optional.of(camera);
+		return timestamp -> mount;
 	}
 
 }

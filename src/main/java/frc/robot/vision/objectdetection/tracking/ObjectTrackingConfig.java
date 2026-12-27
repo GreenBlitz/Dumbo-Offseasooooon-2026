@@ -1,4 +1,4 @@
-package frc.robot.vision.objectdetection.configuration;
+package frc.robot.vision.objectdetection.tracking;
 
 import frc.utils.time.TimeUtil;
 

@@ -2,7 +2,6 @@ package frc.robot.vision.objectdetection.tracking;
 
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.interpolation.TimeInterpolatableBuffer;
-import frc.robot.vision.objectdetection.configuration.ObjectTrackingConfig;
 import frc.utils.TimedValue;
 import org.littletonrobotics.junction.AutoLog;
 import org.littletonrobotics.junction.Logger;

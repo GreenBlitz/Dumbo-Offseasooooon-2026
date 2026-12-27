@@ -194,7 +194,7 @@ public class Robot {
 		return Optional.of(new TimedValue<>(poseEstimator.getEstimatedPose(), timestamp));
 	}
 
-	public ObjectDetector.Managed getObjectDetector() {
+	public ObjectDetector getObjectDetector() {
 		return objectDetectionManager;
 	}
 

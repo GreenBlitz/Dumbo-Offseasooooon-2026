@@ -4,10 +4,7 @@ import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import frc.robot.vision.DetectedObjectObservation;
 import frc.robot.vision.DetectedObjectType;
-import frc.robot.vision.objectdetection.configuration.ObjectTrackingConfig;
-import frc.robot.vision.objectdetection.interfaces.ObjectTracker;
-import frc.robot.vision.objectdetection.observations.DetectionKey;
-import frc.robot.vision.objectdetection.observations.TrackedObject;
+import frc.robot.vision.objectdetection.ObjectDetectionFrame.DetectionKey;
 import frc.robot.vision.objectdetection.tracking.ObjectAssociation.Group;
 import frc.robot.vision.objectdetection.tracking.ObjectAssociation.Measurement;
 import frc.utils.TimedValue;
@@ -27,7 +24,7 @@ import java.util.function.DoubleFunction;
 import java.util.function.Supplier;
 
 /** Tracks field-relative horizontal motion. The supplied pose history is read-only and must cover the capture timestamp. */
-public class DefaultObjectTracker implements ObjectTracker {
+public class ObjectTracker {
 
 	private final ObjectTrackingConfig config;
 	private final DoubleFunction<Optional<Pose2d>> currentPose;
@@ -42,27 +39,22 @@ public class DefaultObjectTracker implements ObjectTracker {
 	private double previousTime = Double.NEGATIVE_INFINITY;
 	private Pose2d previousPose;
 
-	public DefaultObjectTracker(ObjectTrackingConfig config, DoubleFunction<Optional<Pose2d>> poseAt) {
+	public ObjectTracker(ObjectTrackingConfig config, DoubleFunction<Optional<Pose2d>> poseAt) {
 		this(config, poseAt, poseAt);
 	}
 
-	private DefaultObjectTracker(
-		ObjectTrackingConfig config,
-		DoubleFunction<Optional<Pose2d>> currentPose,
-		DoubleFunction<Optional<Pose2d>> poseAt
-	) {
+	private ObjectTracker(ObjectTrackingConfig config, DoubleFunction<Optional<Pose2d>> currentPose, DoubleFunction<Optional<Pose2d>> poseAt) {
 		this.config = config;
 		this.currentPose = currentPose;
 		this.poseAt = poseAt;
 	}
 
 	/** Use actual timestamped robot samples when the existing estimator clamps requests outside its history. */
-	public static DefaultObjectTracker fromSamples(ObjectTrackingConfig config, Supplier<Optional<TimedValue<Pose2d>>> samples) {
+	public static ObjectTracker fromSamples(ObjectTrackingConfig config, Supplier<Optional<TimedValue<Pose2d>>> samples) {
 		var history = new TrackingPoseHistory(config, samples);
-		return new DefaultObjectTracker(config, history::update, history::sampleAt);
+		return new ObjectTracker(config, history::update, history::sampleAt);
 	}
 
-	@Override
 	public void update(double nowSeconds, List<DetectedObjectObservation> observations) {
 		Optional<Pose2d> current = currentPose.apply(nowSeconds).filter(TrackingPoseHistory::isFinite);
 		if (current.isEmpty()) {
@@ -168,18 +160,15 @@ public class DefaultObjectTracker implements ObjectTracker {
 			|| Math.abs(pose.getRotation().minus(previousPose.getRotation()).getRadians()) > config.maximumHeadingStepRadians();
 	}
 
-	@Override
 	public List<TrackedObject> getTrackedObjects() {
 		return confirmed;
 	}
 
-	@Override
 	public void remove(int id) {
 		tracks.removeIf(track -> track.id == id);
 		confirmed = confirmed.stream().filter(track -> track.id() != id).toList();
 	}
 
-	@Override
 	public void reset() {
 		tracks.clear();
 		pending.clear();

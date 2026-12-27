@@ -1,10 +1,8 @@
-package frc.robot.vision.objectdetection.interfaces;
+package frc.robot.vision.objectdetection;
 
 import frc.robot.hardware.ConnectedInput;
-import frc.robot.vision.objectdetection.observations.BoundingBox;
-import frc.robot.vision.objectdetection.observations.ObjectDetectionFrame;
-import frc.robot.vision.objectdetection.observations.ObjectDetectionFrame.TimestampOrigin;
-import frc.robot.vision.objectdetection.observations.RawObjectDetection;
+import frc.robot.vision.objectdetection.ObjectDetectionFrame.TimestampOrigin;
+import frc.robot.vision.objectdetection.RawObjectDetection.BoundingBox;
 import frc.utils.math.ToleranceMath;
 import org.littletonrobotics.junction.AutoLog;
 
@@ -90,7 +88,8 @@ public interface ObjectDetectionIO {
 			captureTimeSeconds = Double.NaN;
 			latencySeconds = 0;
 			timestampOrigin = TimestampOrigin.UNKNOWN;
-			classIDs = null;
+			// AdvantageKit reads the default int[] length even when the log contains ClassIDs.
+			classIDs = Empty.INTS;
 			classLabels = Empty.LABELS;
 			malformedIndices = Empty.INTS;
 			yawRadians = pitchRadians = areaPercentage = confidence = boxPixels = null;

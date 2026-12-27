@@ -6,6 +6,7 @@ import frc.robot.vision.RobotPoseObservation;
 import frc.robot.vision.cameras.limelight.inputs.LimelightInputsSet;
 import frc.robot.vision.interfaces.ObjectDetector;
 import frc.robot.vision.objectdetection.ObjectDetectionLog;
+import frc.robot.vision.objectdetection.ObjectDetectionMath;
 import frc.robot.vision.interfaces.OrientationRequiringRobotPoseSupplier;
 import frc.robot.vision.interfaces.IndependentRobotPoseSupplier;
 import frc.utils.Conversions;
@@ -274,7 +275,12 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 
 	private static double getTarget2dTimestampSeconds(LimelightTarget2dValues target2dValues) {
 		return TimeUtil.getCurrentTimeSeconds()
-			- Conversions.milliSecondsToSeconds(target2dValues.targetLatencyMilliseconds() + target2dValues.captureLatencyMilliseconds());
+			- getTargetLatencySeconds(target2dValues.targetLatencyMilliseconds(), target2dValues.captureLatencyMilliseconds());
+	}
+
+	/** Both 2D targets and detector JSON report processing and capture latency in milliseconds. */
+	static double getTargetLatencySeconds(double processingMilliseconds, double captureMilliseconds) {
+		return Conversions.milliSecondsToSeconds(processingMilliseconds + captureMilliseconds);
 	}
 
 	private static boolean doesObservationExist(DetectedObjectObservation detectedObjectObservation) {

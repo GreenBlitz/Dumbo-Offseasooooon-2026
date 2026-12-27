@@ -2,11 +2,11 @@ package frc.robot.vision.objectdetection.simulation;
 
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Translation3d;
-import frc.robot.vision.objectdetection.configuration.ObjectDetectionConfig;
-import frc.robot.vision.objectdetection.interfaces.ObjectDetectionIO;
-import frc.robot.vision.objectdetection.observations.BoundingBox;
-import frc.robot.vision.objectdetection.observations.ObjectDetectionFrame.TimestampOrigin;
-import frc.robot.vision.objectdetection.observations.RawObjectDetection;
+import frc.robot.vision.objectdetection.ObjectDetectionConfig;
+import frc.robot.vision.objectdetection.ObjectDetectionFrame.TimestampOrigin;
+import frc.robot.vision.objectdetection.ObjectDetectionIO;
+import frc.robot.vision.objectdetection.RawObjectDetection.BoundingBox;
+import frc.robot.vision.objectdetection.RawObjectDetection;
 import frc.utils.math.FieldMath;
 import frc.utils.math.ToleranceMath;
 

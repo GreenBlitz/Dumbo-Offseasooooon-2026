@@ -1,16 +1,16 @@
-package frc.robot.vision.objectdetection.filters;
+package frc.robot.vision.objectdetection;
 
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Translation3d;
-import frc.robot.vision.objectdetection.observations.BoundingBox;
-import frc.robot.vision.objectdetection.observations.ObjectBearing;
+import frc.robot.vision.objectdetection.ObjectDetectionFrame.ObjectBearing;
+import frc.robot.vision.objectdetection.RawObjectDetection.BoundingBox;
 import frc.utils.math.FieldMath;
 import frc.utils.math.ToleranceMath;
 
 import java.util.Objects;
 import java.util.Optional;
 
-import static frc.robot.vision.objectdetection.filters.DetectionRejectionReason.*;
+import static frc.robot.vision.objectdetection.DetectionRejectionReason.*;
 
 /** Opt in only for individual targets with predictable shape in this calibrated camera view. */
 public record BoundingBoxFilter(int imageWidth, int imageHeight, Optional<AspectRatio> aspectRatio, Optional<WidthCheck> widthCheck) {

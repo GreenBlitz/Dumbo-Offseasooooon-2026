@@ -2,21 +2,17 @@ package frc.robot.vision.objectdetection;
 
 import frc.robot.vision.DetectedObjectObservation;
 import frc.robot.vision.interfaces.ObjectDetector;
-import frc.robot.vision.objectdetection.ObjectDetectionProcessor.Result;
-import frc.robot.vision.objectdetection.configuration.ObjectDetectionConfig;
-import frc.robot.vision.objectdetection.configuration.ObjectDetectionConfig.Limits;
-import frc.robot.vision.objectdetection.filters.DetectionRejectionReason;
-import frc.robot.vision.objectdetection.interfaces.ObjectDetectionIO;
-import frc.robot.vision.objectdetection.interfaces.ObjectDetectionIO.InputStatus;
-import frc.robot.vision.objectdetection.interfaces.ObjectDetectionInputsAutoLogged;
-import frc.robot.vision.objectdetection.interfaces.ObjectTracker;
-import frc.robot.vision.objectdetection.observations.ObjectBearing;
-import frc.robot.vision.objectdetection.observations.ObjectDetectionFrame;
-import frc.robot.vision.objectdetection.observations.TrackedObject;
+import frc.robot.vision.objectdetection.ObjectDetectionConfig.Limits;
+import frc.robot.vision.objectdetection.ObjectDetectionFrame.ObjectBearing;
+import frc.robot.vision.objectdetection.ObjectDetectionFrame.Result;
+import frc.robot.vision.objectdetection.ObjectDetectionIO.InputStatus;
+import frc.robot.vision.objectdetection.tracking.ObjectTracker;
+import frc.robot.vision.objectdetection.tracking.TrackedObject;
 import frc.utils.Conversions;
 import frc.utils.time.TimeUtil;
 import org.littletonrobotics.junction.Logger;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,13 +21,13 @@ import java.util.Optional;
 import java.util.function.DoubleSupplier;
 import java.util.function.Function;
 
-public class ObjectDetectionManager implements ObjectDetector.Managed {
+public class ObjectDetectionManager implements ObjectDetector {
 
 	/** A camera and its independent acceptance limits. The processor runs once per accepted, nonempty frame. */
 	public record Source(ObjectDetectionIO io, Limits limits, Function<ObjectDetectionFrame, Result> processFrame) {
 
 		public Source(ObjectDetectionIO io, ObjectDetectionConfig config) {
-			this(io, config.limits(), new ObjectDetectionProcessor(config)::processFrame);
+			this(io, config.limits(), frame -> frame.process(config));
 		}
 
 		public Source {
@@ -60,6 +56,7 @@ public class ObjectDetectionManager implements ObjectDetector.Managed {
 	private final Map<String, Camera> cameras = new LinkedHashMap<>();
 	private final DoubleSupplier clock;
 	private final Optional<ObjectTracker> tracker;
+	private final List<DetectedObjectObservation> fresh = new ArrayList<>();
 	private List<DetectedObjectObservation> observations = List.of();
 
 	public ObjectDetectionManager(List<Source> sources) {
@@ -74,7 +71,7 @@ public class ObjectDetectionManager implements ObjectDetector.Managed {
 		this.tracker = Objects.requireNonNull(tracker);
 		this.clock = Objects.requireNonNull(clock);
 		for (Source source : sources) {
-			String name = ObjectDetectionIO.validateName(source.io().getName());
+			String name = ObjectDetectionIO.validateName(source.io.getName());
 			if (cameras.putIfAbsent(name, new Camera(name, source)) != null) {
 				throw new IllegalArgumentException("Duplicate object detection source name " + name);
 			}
@@ -88,18 +85,17 @@ public class ObjectDetectionManager implements ObjectDetector.Managed {
 		long start = System.nanoTime();
 		double nowSeconds = clock.getAsDouble();
 		boolean changed = false;
+		fresh.clear();
 		for (Camera camera : cameras.values()) {
 			changed |= camera.update(nowSeconds);
+			if (tracker.isPresent() && camera.status == SourceStatus.NEW_FRAME) {
+				fresh.addAll(camera.result.observations());
+			}
 		}
 		if (changed) {
-			observations = cameras.values().stream().flatMap(camera -> camera.result.observations().stream()).toList();
+			observations = collect(Result::observations);
 		}
 		tracker.ifPresent(active -> {
-			var fresh = cameras.values()
-				.stream()
-				.filter(camera -> camera.status == SourceStatus.NEW_FRAME)
-				.flatMap(camera -> camera.result.observations().stream())
-				.toList();
 			try {
 				active.update(nowSeconds, fresh);
 			} catch (RuntimeException exception) {
@@ -130,12 +126,16 @@ public class ObjectDetectionManager implements ObjectDetector.Managed {
 
 	@Override
 	public List<ObjectBearing> getBearings() {
-		return cameras.values().stream().flatMap(camera -> camera.result.bearings().stream()).toList();
+		return collect(Result::bearings);
 	}
 
 	@Override
 	public List<ObjectBearing> getClusters() {
-		return cameras.values().stream().flatMap(camera -> camera.result.clusters().stream()).toList();
+		return collect(Result::clusters);
+	}
+
+	private <T> List<T> collect(Function<Result, List<T>> select) {
+		return cameras.values().stream().flatMap(camera -> select.apply(camera.result).stream()).toList();
 	}
 
 	public Map<DetectionRejectionReason, Integer> getRejections(String sourceName) {
@@ -184,15 +184,18 @@ public class ObjectDetectionManager implements ObjectDetector.Managed {
 		private boolean update(double nowSeconds) {
 			Result previous = result;
 			inputs.beginPoll();
-			try {
-				source.io.updateInputs(inputs, nowSeconds);
-			} catch (RuntimeException exception) {
-				inputs.status = InputStatus.IO_ERROR;
-				Logger.recordOutput(logPath + "/LastIOError", exception.toString());
+			boolean replay = Logger.hasReplaySource();
+			if (!replay) {
+				try {
+					source.io.updateInputs(inputs, nowSeconds);
+				} catch (RuntimeException exception) {
+					inputs.status = InputStatus.IO_ERROR;
+					Logger.recordOutput(logPath + "/LastIOError", exception.toString());
+				}
+				inputs.validateForLogging(source.limits.maximumDetections());
 			}
-			inputs.validateForLogging(source.limits.maximumDetections());
 			Logger.processInputs(logPath + "/Inputs", inputs);
-			if (Logger.hasReplaySource()) {
+			if (replay) {
 				inputs.validateForLogging(source.limits.maximumDetections());
 			}
 
@@ -231,16 +234,19 @@ public class ObjectDetectionManager implements ObjectDetector.Managed {
 				lastFrameID = -1;
 				clear(SourceStatus.NO_UPDATE);
 			}
-			if (inputs.status == InputStatus.NO_UPDATE) {
-				return SourceStatus.NO_UPDATE;
-			}
-			if (inputs.status == InputStatus.OVERFLOW) {
-				return clear(SourceStatus.OVERFLOW);
-			}
-			if (inputs.status == InputStatus.MALFORMED || inputs.publishMicros < 0) {
+			return switch (inputs.status) {
+				case NO_UPDATE -> SourceStatus.NO_UPDATE;
+				case OVERFLOW -> clear(SourceStatus.OVERFLOW);
+				case FRAME, WRONG_PIPELINE -> processPublication(nowSeconds);
+				default -> clear(SourceStatus.MALFORMED);
+			};
+		}
+
+		private SourceStatus processPublication(double nowSeconds) {
+			if (inputs.publishMicros < 0) {
 				return clear(SourceStatus.MALFORMED);
 			}
-			// Pipeline switches can restart frame IDs, but publication time stays on the robot clock.
+			// Pipeline changes can restart frame IDs. Publication time stays on the robot clock.
 			if (inputs.status == InputStatus.WRONG_PIPELINE || inputs.pipelineIndex != source.limits.expectedPipelineIndex()) {
 				if (inputs.publishMicros <= lastPublishMicros) {
 					return SourceStatus.OUT_OF_ORDER;
@@ -248,10 +254,6 @@ public class ObjectDetectionManager implements ObjectDetector.Managed {
 				lastPublishMicros = inputs.publishMicros;
 				return clear(SourceStatus.WRONG_PIPELINE);
 			}
-			return processFrame(nowSeconds);
-		}
-
-		private SourceStatus processFrame(double nowSeconds) {
 			if (inputs.frameID < 0) {
 				return clear(SourceStatus.MALFORMED);
 			}

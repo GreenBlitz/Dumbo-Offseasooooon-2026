@@ -1,11 +1,9 @@
-package frc.robot.vision.objectdetection.filters;
+package frc.robot.vision.objectdetection;
 
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Translation3d;
 import frc.robot.vision.DetectedObjectType;
-import frc.robot.vision.objectdetection.configuration.ObjectModelConfig;
-import frc.robot.vision.objectdetection.observations.ObjectBearing;
-import frc.robot.vision.objectdetection.observations.RawObjectDetection;
+import frc.robot.vision.objectdetection.ObjectDetectionFrame.ObjectBearing;
 import frc.utils.math.ToleranceMath;
 
 import java.util.Map;
@@ -14,7 +12,7 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.function.Predicate;
 
-import static frc.robot.vision.objectdetection.filters.DetectionRejectionReason.*;
+import static frc.robot.vision.objectdetection.DetectionRejectionReason.*;
 
 public record ObjectDetectionFilters(
 	double minimumAreaPercentage,

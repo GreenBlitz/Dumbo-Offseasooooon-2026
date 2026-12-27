@@ -1,4 +1,4 @@
-package frc.robot.vision.objectdetection.configuration;
+package frc.robot.vision.objectdetection;
 
 import frc.robot.vision.DetectedObjectType;
 import frc.utils.math.ToleranceMath;

@@ -1,19 +1,17 @@
 package frc.robot.vision.cameras.limelight;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.AreaUnit;
 import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.CornerOrigin;
 import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.Profile;
 import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.VerticalAngle;
-import frc.robot.vision.objectdetection.interfaces.ObjectDetectionIO.InputStatus;
-import frc.robot.vision.objectdetection.observations.BoundingBox;
-import frc.robot.vision.objectdetection.observations.RawObjectDetection;
+import frc.robot.vision.objectdetection.ObjectDetectionIO.InputStatus;
+import frc.robot.vision.objectdetection.RawObjectDetection.BoundingBox;
+import frc.robot.vision.objectdetection.RawObjectDetection;
 import frc.utils.Conversions;
 import frc.utils.math.ToleranceMath;
 
@@ -26,22 +24,9 @@ import java.util.OptionalDouble;
 final class LimelightDetectorJsonDecoder {
 
 	private static final JsonMapper MAPPER = JsonMapper.builder()
-		.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, DeserializationFeature.ACCEPT_FLOAT_AS_INT)
-		.disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
-		.enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS, DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
+		.enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
 		.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
 		.build();
-
-	private record JsonFrame(
-		@JsonProperty("pID") Integer pipeline,
-		@JsonProperty("pTYPE") JsonNode type,
-		Long fidx,
-		Long ts_us,
-		Double cl,
-		Double tl,
-		Integer v,
-		@JsonProperty("Detector") List<JsonNode> targets
-	) {}
 
 	record DecodeResult(
 		InputStatus status,
@@ -87,10 +72,6 @@ final class LimelightDetectorJsonDecoder {
 
 	private LimelightDetectorJsonDecoder() {}
 
-	static DecodeResult decode(String payload, Profile profile) {
-		return decode(payload, profile, 0);
-	}
-
 	static DecodeResult decode(String payload, Profile profile, long micros) {
 		if (payload != null && payload.length() > profile.maxPayloadCharacters()) {
 			return new DecodeResult(InputStatus.OVERFLOW, micros, -1, -1);
@@ -98,26 +79,30 @@ final class LimelightDetectorJsonDecoder {
 		int pipeline = -1;
 		long frame = -1;
 		try {
-			JsonFrame data = MAPPER.readValue(payload, JsonFrame.class);
-			require(data != null && data.pipeline != null && data.pipeline >= 0 && data.fidx != null && data.fidx >= 0);
-			pipeline = data.pipeline;
-			frame = data.fidx;
-			require(data.type != null && data.type.isTextual() && !data.type.textValue().isBlank());
-			if (!profile.expectedPipelineType().equals(data.type.textValue())) {
+			var data = MAPPER.readTree(payload);
+			pipeline = index(data, "pID");
+			frame = counter(data, "fidx");
+			String type = data.path("pTYPE").textValue();
+			require(type != null && !type.isBlank());
+			if (!profile.expectedPipelineType().equals(type)) {
 				return new DecodeResult(InputStatus.WRONG_PIPELINE, micros, pipeline, frame);
 			}
-			require(data.ts_us != null && data.ts_us >= 0 && data.cl != null && data.cl >= 0 && data.tl != null && data.tl >= 0);
-			double latency = Conversions.milliSecondsToSeconds(data.cl + data.tl);
-			require(Double.isFinite(latency) && data.targets != null && data.v != null && data.v == (data.targets.isEmpty() ? 0 : 1));
-			if (data.targets.size() > profile.maxDetections()) {
+			long uptime = counter(data, "ts_us");
+			double processing = number(data, "tl");
+			double capture = number(data, "cl");
+			double latency = Limelight.getTargetLatencySeconds(processing, capture);
+			require(processing >= 0 && capture >= 0 && Double.isFinite(latency));
+			var targets = data.path("Detector");
+			require(targets.isArray() && index(data, "v") == (targets.isEmpty() ? 0 : 1));
+			if (targets.size() > profile.maxDetections()) {
 				return new DecodeResult(InputStatus.OVERFLOW, micros, pipeline, frame);
 			}
 
-			var detections = new ArrayList<RawObjectDetection>(data.targets.size());
+			var detections = new ArrayList<RawObjectDetection>(targets.size());
 			var malformed = new ArrayList<Integer>();
-			for (int i = 0; i < data.targets.size(); i++) {
+			for (int i = 0; i < targets.size(); i++) {
 				try {
-					detections.add(normalize(data.targets.get(i), profile));
+					detections.add(normalize(targets.get(i), profile));
 				} catch (IllegalArgumentException exception) {
 					malformed.add(i);
 				}
@@ -129,7 +114,7 @@ final class LimelightDetectorJsonDecoder {
 				micros,
 				pipeline,
 				frame,
-				data.ts_us,
+				uptime,
 				latency,
 				List.copyOf(detections),
 				List.copyOf(malformed)
@@ -140,17 +125,14 @@ final class LimelightDetectorJsonDecoder {
 	}
 
 	private static RawObjectDetection normalize(JsonNode target, Profile profile) {
-		require(target != null && target.isObject());
-		var id = target.path("classID");
-		require(id.isIntegralNumber() && id.canConvertToInt() && id.intValue() >= 0);
+		int id = index(target, "classID");
 		var label = target.get("class");
 		require(label == null || label.isTextual() && !label.textValue().isBlank());
 
 		double yaw = number(target, "tx_nocross");
 		double pitch = number(target, "ty_nocross");
 		require(Math.abs(yaw) < 90 && Math.abs(pitch) < 90);
-		var convention = profile.convention();
-		double area = number(target, "ta") * (convention.area() == AreaUnit.FRACTION ? 100 : 1);
+		double area = number(target, "ta") * (profile.area() == AreaUnit.FRACTION ? 100 : 1);
 		require(ToleranceMath.isInRange(area, 0, 100));
 
 		OptionalDouble confidence = OptionalDouble.empty();
@@ -160,14 +142,26 @@ final class LimelightDetectorJsonDecoder {
 			confidence = OptionalDouble.of(score);
 		}
 		return new RawObjectDetection(
-			id.intValue(),
+			id,
 			confidence,
 			toRobotRadians(-yaw),
-			toRobotRadians(convention.verticalAngle() == VerticalAngle.POSITIVE_DOWN ? -pitch : pitch),
+			toRobotRadians(profile.verticalAngle() == VerticalAngle.POSITIVE_DOWN ? -pitch : pitch),
 			area,
 			boundingBox(target.get("pts"), profile),
 			Optional.ofNullable(label).map(JsonNode::textValue)
 		);
+	}
+
+	private static long counter(JsonNode object, String field) {
+		var value = object.path(field);
+		require(value.isIntegralNumber() && value.canConvertToLong() && value.longValue() >= 0);
+		return value.longValue();
+	}
+
+	private static int index(JsonNode object, String field) {
+		long value = counter(object, field);
+		require(value <= Integer.MAX_VALUE);
+		return (int) value;
 	}
 
 	private static double number(JsonNode target, String field) {
@@ -189,15 +183,15 @@ final class LimelightDetectorJsonDecoder {
 		double top = profile.imageHeightPixels();
 		double right = 0;
 		double bottom = 0;
+		boolean paired = points.size() == 4;
+		CornerOrigin origin = profile.corners();
 		for (int i = 0; i < 4; i++) {
-			boolean paired = points.size() == 4;
 			JsonNode pair = paired ? points.get(i) : points;
 			require(!paired || pair.isArray() && pair.size() == 2);
 			int index = paired ? 0 : 2 * i;
 			require(pair.get(index).isNumber() && pair.get(index + 1).isNumber());
 			double x = pair.get(index).doubleValue();
 			double y = pair.get(index + 1).doubleValue();
-			CornerOrigin origin = profile.convention().corners();
 			if (origin != CornerOrigin.TOP_LEFT) {
 				x += profile.imageWidthPixels() / 2.0;
 				y = profile.imageHeightPixels() / 2.0 + (origin == CornerOrigin.CENTER_RIGHT_UP ? -y : y);

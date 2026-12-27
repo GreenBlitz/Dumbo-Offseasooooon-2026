@@ -5,9 +5,10 @@ import edu.wpi.first.networktables.StringSubscriber;
 import edu.wpi.first.networktables.TimestampedString;
 import edu.wpi.first.wpilibj.Timer;
 import frc.robot.vision.cameras.limelight.LimelightDetectorJsonDecoder.DecodeResult;
-import frc.robot.vision.objectdetection.configuration.ObjectDetectionConfig.Limits;
-import frc.robot.vision.objectdetection.interfaces.ObjectDetectionIO;
-import frc.robot.vision.objectdetection.observations.ObjectDetectionFrame.TimestampOrigin;
+import frc.robot.vision.objectdetection.ObjectDetectionConfig.Limits;
+import frc.robot.vision.objectdetection.ObjectDetectionConfig;
+import frc.robot.vision.objectdetection.ObjectDetectionFrame.TimestampOrigin;
+import frc.robot.vision.objectdetection.ObjectDetectionIO;
 import frc.utils.Conversions;
 import frc.utils.limelight.LimelightHelpers;
 import frc.utils.time.TimeUtil;
@@ -34,23 +35,7 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 		PERCENT
 	}
 
-	/** Select from a known capture at the configured output resolution. Never infer units from one target. */
-	public record ImageConvention(CornerOrigin corners, VerticalAngle verticalAngle, AreaUnit area) {
-
-		private static final ImageConvention DEFAULT = new ImageConvention(
-			CornerOrigin.TOP_LEFT,
-			VerticalAngle.POSITIVE_DOWN,
-			AreaUnit.FRACTION
-		);
-
-		public ImageConvention {
-			Objects.requireNonNull(corners);
-			Objects.requireNonNull(verticalAngle);
-			Objects.requireNonNull(area);
-		}
-
-	}
-
+	/** Use the output resolution and angle, corner and area conventions measured on this camera. */
 	public record Profile(
 		String expectedPipelineType,
 		int imageWidthPixels,
@@ -58,12 +43,24 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 		int maxPayloadCharacters,
 		int maxDetections,
 		double connectionTimeoutSeconds,
-		ImageConvention convention
+		CornerOrigin corners,
+		VerticalAngle verticalAngle,
+		AreaUnit area
 	) {
 
 		/** Previous top-left convention, for cameras already calibrated with these units. */
 		public Profile(String pipeline, int width, int height, int maxCharacters, int maxDetections, double timeoutSeconds) {
-			this(pipeline, width, height, maxCharacters, maxDetections, timeoutSeconds, ImageConvention.DEFAULT);
+			this(
+				pipeline,
+				width,
+				height,
+				maxCharacters,
+				maxDetections,
+				timeoutSeconds,
+				CornerOrigin.TOP_LEFT,
+				VerticalAngle.POSITIVE_DOWN,
+				AreaUnit.FRACTION
+			);
 		}
 
 		/** Use the template's neural pipeline and share the payload limit with the processor. */
@@ -71,8 +68,18 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 			return new Limits(LimelightPipeline.NEURAL_DETECTION.getPipelineIndex(), maximumAgeSeconds, maxDetections);
 		}
 
+		public LimelightObjectDetectionIO open(String name, ObjectDetectionConfig config) {
+			if (maxDetections != config.limits().maximumDetections()) {
+				throw new IllegalArgumentException("Limelight and processing detection limits disagree");
+			}
+			config.validateResolution(imageWidthPixels, imageHeightPixels);
+			return new LimelightObjectDetectionIO(name, this);
+		}
+
 		public Profile {
-			Objects.requireNonNull(convention);
+			Objects.requireNonNull(corners);
+			Objects.requireNonNull(verticalAngle);
+			Objects.requireNonNull(area);
 			if (
 				expectedPipelineType == null
 					|| expectedPipelineType.isBlank()

@@ -1,4 +1,4 @@
-package frc.robot.vision.objectdetection.filters;
+package frc.robot.vision.objectdetection;
 
 public enum DetectionRejectionReason {
 	MALFORMED_DETECTION,

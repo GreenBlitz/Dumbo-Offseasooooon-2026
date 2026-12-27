@@ -2,7 +2,7 @@ package frc.robot.vision.objectdetection.tracking;
 
 import edu.wpi.first.math.geometry.Translation2d;
 import frc.robot.vision.DetectedObjectObservation;
-import frc.robot.vision.objectdetection.observations.DetectionKey;
+import frc.robot.vision.objectdetection.ObjectDetectionFrame.DetectionKey;
 
 import java.util.ArrayList;
 import java.util.Arrays;

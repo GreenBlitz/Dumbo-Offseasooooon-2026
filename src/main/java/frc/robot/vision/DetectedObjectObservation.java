@@ -2,8 +2,8 @@ package frc.robot.vision;
 
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.geometry.Translation3d;
-import frc.robot.vision.objectdetection.observations.BoundingBox;
-import frc.robot.vision.objectdetection.observations.DetectionKey;
+import frc.robot.vision.objectdetection.ObjectDetectionFrame.DetectionKey;
+import frc.robot.vision.objectdetection.RawObjectDetection.BoundingBox;
 
 import java.util.Optional;
 import java.util.OptionalDouble;

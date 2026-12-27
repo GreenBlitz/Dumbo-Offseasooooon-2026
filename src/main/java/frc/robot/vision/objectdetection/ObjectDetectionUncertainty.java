@@ -1,11 +1,10 @@
-package frc.robot.vision.objectdetection.calculations;
+package frc.robot.vision.objectdetection;
 
 import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Translation3d;
 import frc.robot.vision.DetectedObjectType;
-import frc.robot.vision.objectdetection.interfaces.ObjectPositionCalculator;
-import frc.robot.vision.objectdetection.observations.BoundingBox;
-import frc.robot.vision.objectdetection.observations.RawObjectDetection;
+import frc.robot.vision.objectdetection.ObjectDetectionMath.PositionCalculator;
+import frc.robot.vision.objectdetection.RawObjectDetection.BoundingBox;
 
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -30,7 +29,7 @@ public record ObjectDetectionUncertainty(double yawRadians, double pitchRadians,
 		}
 	}
 
-	public OptionalDouble estimate(ObjectPositionCalculator calculator, Pose3d camera, DetectedObjectType type, RawObjectDetection raw) {
+	public OptionalDouble estimate(PositionCalculator calculator, Pose3d camera, DetectedObjectType type, RawObjectDetection raw) {
 		double yawError = contribution(yawRadians, offset -> calculator.calculate(camera, type, perturb(raw, offset, 0, 0)));
 		double pitchError = contribution(pitchRadians, offset -> calculator.calculate(camera, type, perturb(raw, 0, offset, 0)));
 		double error = Math.hypot(yawError, pitchError);

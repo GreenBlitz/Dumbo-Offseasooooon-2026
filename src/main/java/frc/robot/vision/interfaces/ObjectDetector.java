@@ -3,15 +3,17 @@ package frc.robot.vision.interfaces;
 import edu.wpi.first.math.geometry.Translation2d;
 import frc.robot.vision.DetectedObjectObservation;
 import frc.robot.vision.DetectedObjectType;
-import frc.robot.vision.objectdetection.observations.ObjectBearing;
-import frc.robot.vision.objectdetection.observations.TrackedObject;
+import frc.robot.vision.objectdetection.ObjectDetectionFrame.ObjectBearing;
+import frc.robot.vision.objectdetection.tracking.TrackedObject;
 
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 
 /** Read-only snapshots. Visible positions are relative to the robot at capture time. */
+@FunctionalInterface
 public interface ObjectDetector {
 
 	List<DetectedObjectObservation> getRobotRelativeObjectTranslations();
@@ -20,12 +22,16 @@ public interface ObjectDetector {
 		return getRobotRelativeObjectTranslations();
 	}
 
+	private Stream<DetectedObjectObservation> visible(DetectedObjectType type) {
+		return getObservations().stream().filter(observation -> type.equals(observation.type()));
+	}
+
 	default List<DetectedObjectObservation> getObservations(DetectedObjectType type) {
-		return getRobotRelativeObjectTranslations().stream().filter(observation -> type.equals(observation.type())).toList();
+		return visible(type).toList();
 	}
 
 	default boolean hasObject(DetectedObjectType type) {
-		return getRobotRelativeObjectTranslations().stream().anyMatch(observation -> type.equals(observation.type()));
+		return visible(type).findAny().isPresent();
 	}
 
 	default Optional<DetectedObjectObservation> select(
@@ -33,10 +39,7 @@ public interface ObjectDetector {
 		Predicate<DetectedObjectObservation> filter,
 		Comparator<DetectedObjectObservation> preference
 	) {
-		return getRobotRelativeObjectTranslations().stream()
-			.filter(observation -> type.equals(observation.type()))
-			.filter(filter)
-			.min(preference.thenComparing(o -> o.key().source()).thenComparingInt(o -> o.key().detectionIndex()));
+		return visible(type).filter(filter).min(preference.thenComparing(o -> o.key().source()).thenComparingInt(o -> o.key().detectionIndex()));
 	}
 
 	default Optional<DetectedObjectObservation> getClosestVisible(DetectedObjectType type, Translation2d reference) {
@@ -63,32 +66,33 @@ public interface ObjectDetector {
 		);
 	}
 
-	/** The manager owns camera bearings, groups and optional tracking. Commands cannot poll cameras or mutate tracks. */
-	interface Managed extends ObjectDetector {
+	/** Simple detectors such as a color pipeline may provide positions alone. */
+	default List<ObjectBearing> getBearings() {
+		return List.of();
+	}
 
-		List<ObjectBearing> getBearings();
+	default List<ObjectBearing> getClusters() {
+		return List.of();
+	}
 
-		List<ObjectBearing> getClusters();
+	default List<TrackedObject> getTrackedObjects() {
+		return List.of();
+	}
 
-		List<TrackedObject> getTrackedObjects();
+	default List<TrackedObject> getTrackedObjects(DetectedObjectType type) {
+		return getTrackedObjects().stream().filter(track -> track.type().equals(type)).toList();
+	}
 
-		default List<TrackedObject> getTrackedObjects(DetectedObjectType type) {
-			return getTrackedObjects().stream().filter(track -> track.type().equals(type)).toList();
-		}
+	default Optional<TrackedObject> getObjectByID(int id) {
+		return getTrackedObjects().stream().filter(track -> track.id() == id).findFirst();
+	}
 
-		default Optional<TrackedObject> getObjectByID(int id) {
-			return getTrackedObjects().stream().filter(track -> track.id() == id).findFirst();
-		}
-
-		/** Confirmed, unexpired tracks in the current robot axes. May include a temporarily occluded object. */
-		default Optional<TrackedObject> getClosestObject(DetectedObjectType type) {
-			return getTrackedObjects(type).stream()
-				.min(
-					Comparator.comparingDouble((TrackedObject track) -> track.robotRelativePosition().getNorm())
-						.thenComparingInt(TrackedObject::id)
-				);
-		}
-
+	/** Confirmed, unexpired tracks in the current robot axes. May include a temporarily occluded object. */
+	default Optional<TrackedObject> getClosestObject(DetectedObjectType type) {
+		return getTrackedObjects(type).stream()
+			.min(
+				Comparator.comparingDouble((TrackedObject track) -> track.robotRelativePosition().getNorm()).thenComparingInt(TrackedObject::id)
+			);
 	}
 
 }

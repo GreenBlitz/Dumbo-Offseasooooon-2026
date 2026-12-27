@@ -3,17 +3,13 @@ package frc.robot.vision.objectdetection;
 import edu.wpi.first.math.geometry.Pose2d;
 import frc.robot.RobotType;
 import frc.robot.vision.DetectedObjectType;
-import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO;
 import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.Profile;
 import frc.robot.vision.objectdetection.ObjectDetectionManager.Source;
-import frc.robot.vision.objectdetection.configuration.ObjectDetectionConfig;
-import frc.robot.vision.objectdetection.configuration.ObjectModelConfig;
-import frc.robot.vision.objectdetection.configuration.ObjectTrackingConfig;
-import frc.robot.vision.objectdetection.interfaces.ObjectDetectionIO;
-import frc.robot.vision.objectdetection.simulation.SimObjectDetectionIO;
 import frc.robot.vision.objectdetection.simulation.SimObjectDetectionIO.Settings;
 import frc.robot.vision.objectdetection.simulation.SimObjectDetectionIO.Target;
-import frc.robot.vision.objectdetection.tracking.DefaultObjectTracker;
+import frc.robot.vision.objectdetection.simulation.SimObjectDetectionIO;
+import frc.robot.vision.objectdetection.tracking.ObjectTracker;
+import frc.robot.vision.objectdetection.tracking.ObjectTrackingConfig;
 import frc.utils.TimedValue;
 import frc.utils.alerts.Alert;
 import frc.utils.time.TimeUtil;
@@ -27,6 +23,10 @@ import java.util.function.DoubleFunction;
 import java.util.function.Supplier;
 
 public final class ObjectDetectionConstants {
+
+	// Register one method reference per calibrated camera, e.g. ObjectDetectionConstants::frontCamera.
+	private static final List<Supplier<Camera>> CAMERAS = List.of();
+	private static final Optional<ObjectTrackingConfig> TRACKING = Optional.empty();
 
 	/** Only the selected IO is opened. Replay uses the camera name alone. */
 	public record Camera(String name, ObjectDetectionConfig config, Supplier<ObjectDetectionIO> real, Supplier<ObjectDetectionIO> simulation) {
@@ -48,13 +48,10 @@ public final class ObjectDetectionConstants {
 	private ObjectDetectionConstants() {}
 
 	public static ObjectDetectionManager create(RobotType mode, Supplier<Optional<TimedValue<Pose2d>>> poseSample) {
-		// Register one method reference per calibrated camera, e.g. ObjectDetectionConstants::frontCamera.
-		List<Supplier<Camera>> cameras = List.of();
-		Optional<ObjectTrackingConfig> tracking = Optional.empty();
 		return new ObjectDetectionManager(
-			createSources(mode, cameras),
+			createSources(mode, CAMERAS),
 			TimeUtil::getCurrentTimeSeconds,
-			tracking.map(config -> DefaultObjectTracker.fromSamples(config, poseSample))
+			TRACKING.map(config -> ObjectTracker.fromSamples(config, poseSample))
 		);
 	}
 
@@ -65,13 +62,7 @@ public final class ObjectDetectionConstants {
 		Settings simulation,
 		DoubleFunction<List<Target>> scene
 	) {
-		return new Camera(name, config, () -> {
-			if (profile.maxDetections() != config.limits().maximumDetections()) {
-				throw new IllegalArgumentException("Limelight and processing detection limits disagree");
-			}
-			config.validateResolution(profile.imageWidthPixels(), profile.imageHeightPixels());
-			return new LimelightObjectDetectionIO(name, profile);
-		}, () -> new SimObjectDetectionIO(name, config, simulation, scene));
+		return new Camera(name, config, () -> profile.open(name, config), () -> new SimObjectDetectionIO(name, config, simulation, scene));
 	}
 
 	public static List<Source> createSources(RobotType mode, List<Supplier<Camera>> cameras) {

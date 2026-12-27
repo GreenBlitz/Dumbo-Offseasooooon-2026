@@ -2,8 +2,7 @@ package frc.robot.vision.objectdetection;
 
 import edu.wpi.first.math.geometry.Translation3d;
 import frc.robot.vision.DetectedObjectObservation;
-import frc.robot.vision.objectdetection.ObjectDetectionProcessor.Result;
-import frc.robot.vision.objectdetection.filters.DetectionRejectionReason;
+import frc.robot.vision.objectdetection.ObjectDetectionFrame.Result;
 import org.littletonrobotics.junction.Logger;
 
 import java.util.List;
