@@ -70,6 +70,7 @@ public class SimObjectDetectionIO implements ObjectDetectionIO {
 	private long lastFrame = -1;
 
 	public SimObjectDetectionIO(String name, ObjectDetectionConfig config, Settings settings, DoubleFunction<List<Target>> sceneAt) {
+		config.validateResolution(settings.widthPixels(), settings.heightPixels());
 		this.name = name;
 		this.config = config;
 		this.settings = settings;
@@ -166,7 +167,8 @@ public class SimObjectDetectionIO implements ObjectDetectionIO {
 			angle(x, settings.widthPixels()),
 			angle(y, settings.heightPixels()),
 			area,
-			Optional.of(box)
+			Optional.of(box),
+			config.model().classMapping().containsKey(id) ? Optional.of(config.model().expectedLabel(id)) : Optional.empty()
 		);
 	}
 

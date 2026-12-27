@@ -9,11 +9,26 @@ public record ObjectModelConfig(
 	String modelName,
 	Map<Integer, DetectedObjectType> classMapping,
 	double minimumConfidence,
-	boolean requireConfidence
+	boolean requireConfidence,
+	Map<Integer, String> expectedLabels,
+	boolean requireLabel
 ) {
+
+	public ObjectModelConfig(
+		String modelName,
+		Map<Integer, DetectedObjectType> classMapping,
+		double minimumConfidence,
+		boolean requireConfidence
+	) {
+		this(modelName, classMapping, minimumConfidence, requireConfidence, Map.of(), false);
+	}
 
 	public ObjectModelConfig {
 		classMapping = Map.copyOf(classMapping);
+		expectedLabels = Map.copyOf(expectedLabels);
+		if (!classMapping.keySet().containsAll(expectedLabels.keySet()) || expectedLabels.values().stream().anyMatch(String::isBlank)) {
+			throw new IllegalArgumentException("Invalid model labels for " + modelName);
+		}
 		if (
 			modelName == null
 				|| modelName.isBlank()
@@ -28,6 +43,11 @@ public record ObjectModelConfig(
 		for (DetectedObjectType type : classMapping.values()) {
 			validateType(classMapping.values(), type);
 		}
+	}
+
+	/** Use an explicit model label when the detector's vocabulary differs from the season type names. */
+	public String expectedLabel(int classID) {
+		return expectedLabels.getOrDefault(classID, classMapping.get(classID).name());
 	}
 
 	public Optional<DetectedObjectType> getByName(String name) {

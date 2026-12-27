@@ -47,14 +47,22 @@ public class ObjectDetectionProcessor {
 		var bearings = new ArrayList<ObjectBearing>();
 		var clusters = new ArrayList<ObjectBearing>();
 		var rejections = new EnumMap<DetectionRejectionReason, Integer>(DetectionRejectionReason.class);
+		var malformed = frame.malformedIndices();
+		if (!malformed.isEmpty()) {
+			rejections.put(DetectionRejectionReason.MALFORMED_DETECTION, malformed.size());
+		}
+		int skipped = 0;
 		for (int i = 0; i < frame.detections().size(); i++) {
+			while (skipped < malformed.size() && malformed.get(skipped) == i + skipped) {
+				skipped++;
+			}
 			var raw = frame.detections().get(i);
 			var rejection = config.filters().checkRaw(raw, config.model());
 			if (rejection.isPresent()) {
 				rejections.merge(rejection.get(), 1, Integer::sum);
 				continue;
 			}
-			var key = new DetectionKey(frame.source(), frame.session(), frame.frameID(), i);
+			var key = new DetectionKey(frame.source(), frame.session(), frame.frameID(), i + skipped);
 			var type = config.model().classMapping().get(raw.classID());
 			var bearing = new ObjectBearing(key, type, frame.captureTimeSeconds(), raw);
 			if (config.mode() == Mode.CLUSTER) {
@@ -86,7 +94,7 @@ public class ObjectDetectionProcessor {
 		OptionalDouble error = config.uncertainty()
 			.map(model -> model.estimate(config.calculator(), camera, bearing.type(), raw))
 			.orElseGet(OptionalDouble::empty);
-		var rejection = config.filters().checkPosition(position.get(), error);
+		var rejection = config.filters().checkPosition(camera, bearing, position.get(), error);
 		if (rejection.isEmpty()) {
 			observations.add(
 				new DetectedObjectObservation(

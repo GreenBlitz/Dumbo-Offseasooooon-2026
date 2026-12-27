@@ -1,5 +1,7 @@
 package frc.robot.vision.objectdetection.configuration;
 
+import frc.utils.time.TimeUtil;
+
 /** Distances are horizontal. Set beta to zero to disable velocity estimation. */
 public record ObjectTrackingConfig(
 	int confirmationHits,
@@ -10,8 +12,34 @@ public record ObjectTrackingConfig(
 	double beta,
 	double maximumPoseStepMeters,
 	double maximumHeadingStepRadians,
-	Alignment alignment
+	Alignment alignment,
+	double maximumPoseGapSeconds
 ) {
+
+	public ObjectTrackingConfig(
+		int confirmationHits,
+		double expirationSeconds,
+		double associationDistanceMeters,
+		double maximumSpeedMetersPerSecond,
+		double alpha,
+		double beta,
+		double maximumPoseStepMeters,
+		double maximumHeadingStepRadians,
+		Alignment alignment
+	) {
+		this(
+			confirmationHits,
+			expirationSeconds,
+			associationDistanceMeters,
+			maximumSpeedMetersPerSecond,
+			alpha,
+			beta,
+			maximumPoseStepMeters,
+			maximumHeadingStepRadians,
+			alignment,
+			3 * TimeUtil.DEFAULT_CYCLE_TIME_SECONDS
+		);
+	}
 
 	/** Hold only tracking measurements until the capture window and the allowed delivery delay have elapsed. */
 	public record Alignment(double windowSeconds, double delaySeconds, double distanceMeters, int capacity) {
@@ -32,7 +60,10 @@ public record ObjectTrackingConfig(
 
 	public ObjectTrackingConfig {
 		if (
-			confirmationHits < 1
+			alignment == null
+				|| !Double.isFinite(maximumPoseGapSeconds)
+				|| maximumPoseGapSeconds <= 0
+				|| confirmationHits < 1
 				|| !Double.isFinite(expirationSeconds + associationDistanceMeters + maximumSpeedMetersPerSecond)
 				|| expirationSeconds <= alignment.windowSeconds() + alignment.delaySeconds()
 				|| associationDistanceMeters <= 0

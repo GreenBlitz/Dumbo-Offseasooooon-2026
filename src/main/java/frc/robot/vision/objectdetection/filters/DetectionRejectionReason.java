@@ -1,7 +1,10 @@
 package frc.robot.vision.objectdetection.filters;
 
 public enum DetectionRejectionReason {
+	MALFORMED_DETECTION,
 	UNKNOWN_CLASS,
+	MISSING_LABEL,
+	LABEL_MISMATCH,
 	INVALID_ANGLES,
 	MISSING_CONFIDENCE,
 	INVALID_CONFIDENCE,
@@ -9,6 +12,10 @@ public enum DetectionRejectionReason {
 	INVALID_AREA,
 	SMALL_AREA,
 	INVALID_BOX,
+	MISSING_BOX,
+	CLIPPED_BOX,
+	ASPECT_RATIO,
+	INCONSISTENT_WIDTH,
 	MISSING_MOUNT,
 	INVALID_GEOMETRY,
 	OUT_OF_RANGE,

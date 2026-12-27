@@ -5,12 +5,12 @@ import frc.robot.RobotType;
 import frc.robot.vision.DetectedObjectType;
 import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO;
 import frc.robot.vision.objectdetection.ObjectDetectionManager.Source;
-import frc.robot.vision.objectdetection.calculations.ApparentSizePositionCalculator;
 import frc.robot.vision.objectdetection.configuration.ObjectDetectionConfig;
 import frc.robot.vision.objectdetection.configuration.ObjectModelConfig;
 import frc.robot.vision.objectdetection.configuration.ObjectTrackingConfig;
 import frc.robot.vision.objectdetection.interfaces.ObjectDetectionIO;
 import frc.robot.vision.objectdetection.tracking.DefaultObjectTracker;
+import frc.utils.TimedValue;
 import frc.utils.alerts.Alert;
 import frc.utils.time.TimeUtil;
 import org.littletonrobotics.junction.Logger;
@@ -20,7 +20,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.BiFunction;
-import java.util.function.DoubleFunction;
 import java.util.function.Supplier;
 
 public final class ObjectDetectionConstants {
@@ -49,14 +48,14 @@ public final class ObjectDetectionConstants {
 
 	private ObjectDetectionConstants() {}
 
-	public static ObjectDetectionManager create(RobotType mode, DoubleFunction<Optional<Pose2d>> poseAt) {
+	public static ObjectDetectionManager create(RobotType mode, Supplier<Optional<TimedValue<Pose2d>>> poseSample) {
 		// Register dedicated detector cameras here once the season's model, mount and pipeline are calibrated.
 		List<Camera> cameras = List.of();
 		Optional<ObjectTrackingConfig> tracking = Optional.empty();
 		return new ObjectDetectionManager(
 			createSources(mode, cameras),
 			TimeUtil::getCurrentTimeSeconds,
-			tracking.map(config -> new DefaultObjectTracker(config, poseAt))
+			tracking.map(config -> DefaultObjectTracker.fromSamples(config, poseSample))
 		);
 	}
 
@@ -71,12 +70,7 @@ public final class ObjectDetectionConstants {
 			if (wire.maxDetections() != settings.limits().maximumDetections()) {
 				throw new IllegalArgumentException("Limelight and processing detection limits disagree");
 			}
-			if (
-				settings.calculator() instanceof ApparentSizePositionCalculator calibration
-					&& (calibration.imageWidth() != wire.imageWidthPixels() || calibration.imageHeight() != wire.imageHeightPixels())
-			) {
-				throw new IllegalArgumentException("Apparent-size calibration must match the detector image resolution");
-			}
+			settings.validateResolution(wire.imageWidthPixels(), wire.imageHeightPixels());
 			return new LimelightObjectDetectionIO(cameraName, wire);
 		}, simulation);
 	}

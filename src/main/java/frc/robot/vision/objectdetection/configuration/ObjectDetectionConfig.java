@@ -51,6 +51,23 @@ public record ObjectDetectionConfig(
 		if (filters.maximumErrorMeters().isPresent() && uncertainty.isEmpty()) {
 			throw new IllegalArgumentException("An error limit requires measured uncertainty");
 		}
+		for (var entry : filters.typeLimits().entrySet()) {
+			var type = entry.getKey();
+			if (!model.classMapping().containsValue(type)) {
+				throw new IllegalArgumentException("Filter type missing from model " + type.name());
+			}
+			var box = entry.getValue().box();
+			if (box.isPresent() && mode == Mode.CLUSTER) {
+				throw new IllegalArgumentException("Individual box filters cannot be used for clusters");
+			}
+			if (
+				box.isPresent()
+					&& box.get().widthCheck().isPresent()
+					&& (type.widthMeters().isEmpty() || calculator instanceof ApparentSizePositionCalculator)
+			) {
+				throw new IllegalArgumentException("Width validation requires a known width and independent depth for " + type.name());
+			}
+		}
 		if (mode == Mode.INDIVIDUAL && calculator instanceof ApparentSizePositionCalculator) {
 			if (model.classMapping().values().stream().anyMatch(type -> type.widthMeters().isEmpty())) {
 				throw new IllegalArgumentException("Apparent size requires a known width for every class");
@@ -58,6 +75,19 @@ public record ObjectDetectionConfig(
 			if (uncertainty.isPresent() && uncertainty.get().widthPixels() == 0) {
 				throw new IllegalArgumentException("Apparent size requires measured width uncertainty");
 			}
+		}
+	}
+
+	public void validateResolution(int width, int height) {
+		if (calculator instanceof ApparentSizePositionCalculator size && (size.imageWidth() != width || size.imageHeight() != height)) {
+			throw new IllegalArgumentException("Apparent-size calibration must match the detector image resolution");
+		}
+		for (var limits : filters.typeLimits().values()) {
+			limits.box().ifPresent(box -> {
+				if (box.imageWidth() != width || box.imageHeight() != height) {
+					throw new IllegalArgumentException("Box calibration must match the detector image resolution");
+				}
+			});
 		}
 	}
 

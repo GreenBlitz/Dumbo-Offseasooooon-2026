@@ -17,16 +17,58 @@ import java.util.function.Supplier;
 /** Read-only connection to a dedicated Limelight. Hailo inference and pipeline selection stay on the camera. */
 public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoCloseable {
 
+	public enum CornerOrigin {
+		TOP_LEFT,
+		CENTER_RIGHT_DOWN,
+		CENTER_RIGHT_UP
+	}
+
+	public enum VerticalAngle {
+		POSITIVE_UP,
+		POSITIVE_DOWN
+	}
+
+	public enum AreaUnit {
+		FRACTION,
+		PERCENT
+	}
+
+	/** Select from a known capture at the configured output resolution. Never infer units from one target. */
+	public record ImageConvention(CornerOrigin corners, VerticalAngle verticalAngle, AreaUnit area) {
+
+		public ImageConvention {
+			Objects.requireNonNull(corners);
+			Objects.requireNonNull(verticalAngle);
+			Objects.requireNonNull(area);
+		}
+
+	}
+
 	public record Profile(
 		String expectedPipelineType,
 		int imageWidthPixels,
 		int imageHeightPixels,
 		int maxPayloadCharacters,
 		int maxDetections,
-		double connectionTimeoutSeconds
+		double connectionTimeoutSeconds,
+		ImageConvention convention
 	) {
 
+		/** Previous top-left convention, for cameras already calibrated with these units. */
+		public Profile(String pipeline, int width, int height, int maxCharacters, int maxDetections, double timeoutSeconds) {
+			this(
+				pipeline,
+				width,
+				height,
+				maxCharacters,
+				maxDetections,
+				timeoutSeconds,
+				new ImageConvention(CornerOrigin.TOP_LEFT, VerticalAngle.POSITIVE_DOWN, AreaUnit.FRACTION)
+			);
+		}
+
 		public Profile {
+			Objects.requireNonNull(convention);
 			if (
 				expectedPipelineType == null
 					|| expectedPipelineType.isBlank()
@@ -53,7 +95,7 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 
 	}
 
-	private record FrameStamp(long publishMicros, long uptimeMicros, long id, double captureSeconds) {
+	private record FrameStamp(long publishMicros, long uptimeMicros, long id, double captureSeconds, int pipelineIndex) {
 
 		boolean follows(FrameStamp previous) {
 			return publishMicros > previous.publishMicros
@@ -79,6 +121,7 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 	private long blockedThroughMicros;
 	private long session;
 	private long bootAfterMicros = -1;
+	private long lastWrongModeMicros = -1;
 	private FrameStamp previous;
 	private FrameStamp restartCandidate;
 	private boolean disconnected;
@@ -181,6 +224,9 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 		inputs.frameID = decoded.frameID();
 		inputs.publishMicros = micros;
 		inputs.status = decoded.status();
+		if (decoded.status() == InputStatus.WRONG_PIPELINE) {
+			lastWrongModeMicros = Math.max(lastWrongModeMicros, micros);
+		}
 		if (decoded.status() != InputStatus.FRAME) {
 			return;
 		}
@@ -188,16 +234,28 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 			inputs.status = InputStatus.MALFORMED;
 			return;
 		}
-		inputs.session = sessionFor(new FrameStamp(micros, decoded.cameraUptimeMicros(), decoded.frameID(), capture));
+		inputs.session = sessionFor(new FrameStamp(micros, decoded.cameraUptimeMicros(), decoded.frameID(), capture, decoded.pipelineIndex()));
 		inputs.captureTimeSeconds = capture;
 		inputs.latencySeconds = decoded.latencySeconds();
 		inputs.timestampOrigin = TimestampOrigin.PUBLICATION_MINUS_LATENCY;
-		inputs.setDetections(decoded.detections());
+		inputs.setDetections(decoded.detections(), decoded.malformedIndices());
 	}
 
 	private long sessionFor(FrameStamp next) {
 		if (bootAfterMicros >= 0 && !next.bootedAfter(bootAfterMicros)) {
 			return session - 1;
+		}
+		// Pipelines can have independent frame counters even while camera uptime keeps advancing.
+		if (next.publishMicros <= lastWrongModeMicros) {
+			return session;
+		}
+		if (
+			previous != null
+				&& next.publishMicros > previous.publishMicros
+				&& (previous.publishMicros < lastWrongModeMicros || previous.pipelineIndex != next.pipelineIndex)
+		) {
+			previous = null;
+			session++;
 		}
 		if (previous != null && !next.follows(previous)) {
 			if (

@@ -10,5 +10,19 @@ public record RawObjectDetection(
 	double yawRadians,
 	double pitchRadians,
 	double areaPercentage,
-	Optional<BoundingBox> boundingBox
-) {}
+	Optional<BoundingBox> boundingBox,
+	Optional<String> label
+) {
+
+	public RawObjectDetection(
+		int classID,
+		OptionalDouble confidence,
+		double yawRadians,
+		double pitchRadians,
+		double areaPercentage,
+		Optional<BoundingBox> boundingBox
+	) {
+		this(classID, confidence, yawRadians, pitchRadians, areaPercentage, boundingBox, Optional.empty());
+	}
+
+}

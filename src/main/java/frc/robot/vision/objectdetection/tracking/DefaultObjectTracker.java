@@ -10,6 +10,7 @@ import frc.robot.vision.objectdetection.observations.DetectionKey;
 import frc.robot.vision.objectdetection.observations.TrackedObject;
 import frc.robot.vision.objectdetection.tracking.ObjectAssociation.Group;
 import frc.robot.vision.objectdetection.tracking.ObjectAssociation.Measurement;
+import frc.utils.TimedValue;
 import org.littletonrobotics.junction.Logger;
 
 import java.util.ArrayList;
@@ -21,11 +22,13 @@ import java.util.Optional;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.function.DoubleFunction;
+import java.util.function.Supplier;
 
 /** Tracks field-relative horizontal motion. The supplied pose history is read-only and must cover the capture timestamp. */
 public class DefaultObjectTracker implements ObjectTracker {
 
 	private final ObjectTrackingConfig config;
+	private final DoubleFunction<Optional<Pose2d>> currentPose;
 	private final DoubleFunction<Optional<Pose2d>> poseAt;
 	private final PriorityQueue<Measurement> pending = new PriorityQueue<>(ObjectAssociation.CAPTURE_ORDER);
 	private final Set<DetectionKey> pendingKeys = new HashSet<>();
@@ -38,13 +41,28 @@ public class DefaultObjectTracker implements ObjectTracker {
 	private Pose2d previousPose;
 
 	public DefaultObjectTracker(ObjectTrackingConfig config, DoubleFunction<Optional<Pose2d>> poseAt) {
+		this(config, poseAt, poseAt);
+	}
+
+	private DefaultObjectTracker(
+		ObjectTrackingConfig config,
+		DoubleFunction<Optional<Pose2d>> currentPose,
+		DoubleFunction<Optional<Pose2d>> poseAt
+	) {
 		this.config = config;
+		this.currentPose = currentPose;
 		this.poseAt = poseAt;
+	}
+
+	/** Use actual timestamped robot samples when the existing estimator clamps requests outside its history. */
+	public static DefaultObjectTracker fromSamples(ObjectTrackingConfig config, Supplier<Optional<TimedValue<Pose2d>>> samples) {
+		var history = new TrackingPoseHistory(config, samples);
+		return new DefaultObjectTracker(config, history::update, history::sampleAt);
 	}
 
 	@Override
 	public void update(double nowSeconds, List<DetectedObjectObservation> observations) {
-		Optional<Pose2d> current = poseAt.apply(nowSeconds).filter(DefaultObjectTracker::isFinite);
+		Optional<Pose2d> current = currentPose.apply(nowSeconds).filter(TrackingPoseHistory::isFinite);
 		if (current.isEmpty()) {
 			reset();
 			closedThrough = nowSeconds;
@@ -61,16 +79,18 @@ public class DefaultObjectTracker implements ObjectTracker {
 		previousTime = nowSeconds;
 
 		var poses = new HashMap<Double, Optional<Pose2d>>();
-		poses.put(nowSeconds, current);
 		observations.stream().sorted(ObjectAssociation.OBSERVATION_ORDER).forEach(observation -> enqueue(observation, nowSeconds, poses));
 		while (
 			!pending.isEmpty() && pending.peek().time() + config.alignment().windowSeconds() + config.alignment().delaySeconds() <= nowSeconds
 		) {
 			processWindow();
 		}
-		tracks.removeIf(track -> track.expired(nowSeconds));
+		// A capture inside the delivery budget can still be in flight or queued. Only retain private matching state.
+		// Never expose an expired track or associate a capture taken after expiration.
+		double processedThrough = nowSeconds - config.alignment().windowSeconds() - config.alignment().delaySeconds();
+		tracks.removeIf(track -> track.expired(processedThrough));
 		confirmed = tracks.stream()
-			.filter(track -> track.hits >= config.confirmationHits())
+			.filter(track -> !track.expired(nowSeconds) && track.hits >= config.confirmationHits())
 			.map(track -> track.snapshot(pose, nowSeconds))
 			.toList();
 		logTracks();
@@ -102,7 +122,7 @@ public class DefaultObjectTracker implements ObjectTracker {
 			dropped++;
 			return;
 		}
-		var cameraTimePose = poses.computeIfAbsent(time, timestamp -> poseAt.apply(timestamp).filter(DefaultObjectTracker::isFinite));
+		var cameraTimePose = poses.computeIfAbsent(time, timestamp -> poseAt.apply(timestamp).filter(TrackingPoseHistory::isFinite));
 		if (cameraTimePose.isEmpty()) {
 			dropped++;
 			return;
@@ -145,10 +165,6 @@ public class DefaultObjectTracker implements ObjectTracker {
 	private boolean jumped(Pose2d pose) {
 		return pose.getTranslation().getDistance(previousPose.getTranslation()) > config.maximumPoseStepMeters()
 			|| Math.abs(pose.getRotation().minus(previousPose.getRotation()).getRadians()) > config.maximumHeadingStepRadians();
-	}
-
-	private static boolean isFinite(Pose2d pose) {
-		return Double.isFinite(pose.getTranslation().getNorm()) && Double.isFinite(pose.getRotation().getRadians());
 	}
 
 	@Override

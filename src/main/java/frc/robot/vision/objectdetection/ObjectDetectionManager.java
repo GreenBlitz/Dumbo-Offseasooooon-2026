@@ -260,10 +260,19 @@ public class ObjectDetectionManager implements ObjectDetector.Managed {
 			if (inputs.status == InputStatus.NO_UPDATE) {
 				return SourceStatus.NO_UPDATE;
 			}
-			if (inputs.status == InputStatus.WRONG_PIPELINE) {
-				return inputs.publishMicros < lastPublishMicros || inputs.frameID < lastFrameID
-					? SourceStatus.OUT_OF_ORDER
-					: SourceStatus.WRONG_PIPELINE;
+			if (
+				inputs.status == InputStatus.WRONG_PIPELINE
+					|| inputs.status == InputStatus.FRAME && inputs.pipelineIndex != source.limits().expectedPipelineIndex()
+			) {
+				// A different pipeline may restart the frame counter. Compare robot-clock publications instead.
+				if (inputs.publishMicros < 0) {
+					return SourceStatus.MALFORMED;
+				}
+				if (inputs.publishMicros <= lastPublishMicros) {
+					return SourceStatus.OUT_OF_ORDER;
+				}
+				lastPublishMicros = inputs.publishMicros;
+				return SourceStatus.WRONG_PIPELINE;
 			}
 			if (inputs.status == InputStatus.OVERFLOW) {
 				return SourceStatus.OVERFLOW;
@@ -274,16 +283,13 @@ public class ObjectDetectionManager implements ObjectDetector.Managed {
 			if (inputs.frameID < lastFrameID || inputs.publishMicros < lastPublishMicros) {
 				return SourceStatus.OUT_OF_ORDER;
 			}
-			if (inputs.pipelineIndex != source.limits().expectedPipelineIndex()) {
-				return SourceStatus.WRONG_PIPELINE;
-			}
 			if (inputs.frameID == lastFrameID) {
 				return SourceStatus.DUPLICATE;
 			}
 			if (inputs.publishMicros == lastPublishMicros) {
 				return SourceStatus.OUT_OF_ORDER;
 			}
-			if (inputs.classIDs.length > source.limits().maximumDetections()) {
+			if (inputs.exceedsLimit(source.limits().maximumDetections())) {
 				return SourceStatus.OVERFLOW;
 			}
 			if (!inputs.hasValidLayout() || !hasValidTime(nowSeconds)) {
