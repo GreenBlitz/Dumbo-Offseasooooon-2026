@@ -34,6 +34,10 @@ public class EndEffectorStateHandler extends StateHandler<EndEffectorState> {
 		}
 	}
 
+	public boolean isCoralIn() {
+		return coralSensorInputs.debouncedValue;
+	}
+
 	private void setPower(EndEffectorState state) {
 		CommandScheduler.getInstance().schedule(roller.getCommandsBuilder().setPower(state.getPower()));
 	}

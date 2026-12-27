@@ -37,7 +37,7 @@ public abstract class StateHandler<T extends Enum<T>> {
 	}
 
 	public Command setStateContinuousCommand(T state) {
-		return new InitExecuteCommand(() -> setState(state), () -> {});
+		return new RunCommand(() -> setState(state));
 	}
 
 	public Command setStateBySupplier(Supplier<T> stateSupplier) {

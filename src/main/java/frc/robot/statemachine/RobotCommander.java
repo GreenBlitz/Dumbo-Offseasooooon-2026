@@ -85,13 +85,13 @@ public class RobotCommander extends StateHandler<RobotState> {
 		switch (state){
 			case STAY_IN_PLACE -> stayInPlace();
 			case DRIVE -> neutral();
-			case INTAKE -> ;
+			case CORAL_INTAKE -> ;
 			case CORAL_OUTTAKE -> ;
 			case ELEVATOR_OPENING -> ;
-			case ARM_PRE_SCORE -> ;
-			case PRE_SCORE -> ;
-			case SCORE_WITHOUT_RELEASE -> ;
-			case SCORE -> ;
+			case ARM_PRE_CORAL_SCORE -> ;
+			case PRE_CORAL_SCORE -> ;
+			case CORAL_SCORE_WITHOUT_RELEASE -> ;
+			case CORAL_SCORE -> ;
 			case ALGAE_REMOVE -> ;
 			case ALGAE_OUTTAKE_FROM_END_EFFECTOR -> ;
 			case ALGAE_OUTTAKE_FROM_INTAKE -> ;
@@ -100,15 +100,6 @@ public class RobotCommander extends StateHandler<RobotState> {
 			case HOLD_ALGAE -> ;
 			case PRE_ALGAE_SCORE -> ;
 			case ALGAE_SCORE -> ;
-			case PROCESSOR_SCORE -> ;
-			case PROCESSOR_NO_SCORE -> ;
-			case PRE_CLIMB -> ;
-			case CLIMB_WITHOUT_LIMIT_SWITCH -> ;
-			case CLIMB_WITH_LIMIT_SWITCH -> ;
-			case MANUAL_CLIMB -> ;
-			case EXIT_CLIMB -> ;
-			case STOP_CLIMB -> ;
-			case CLOSE_CLIMB -> ;
 		}
 	}
 
@@ -162,11 +153,20 @@ public class RobotCommander extends StateHandler<RobotState> {
 		intakeStateHandler.setState(IntakeState.IDLE);
 	}
 
-	private void neutral() {
-		elevatorStateHandler.setState(ElevatorState.CLOSED);
-		armStateHandler.setState(ArmState.CLOSED);
-		endEffectorStateHandler.setState(EndEffectorState.STOP);
-		intakeStateHandler.setState(IntakeState.IDLE);
+	private void coralIntake() {
+				CommandScheduler.getInstance().schedule(new SequentialCommandGroup(
+						new ParallelCommandGroup(
+								elevatorStateHandler.setStateContinuousCommand(ElevatorState.INTAKE),
+								armStateHandler.setStateInstantCommand(ArmState.INTAKE),
+								endEffectorStateHandler.setStateInstantCommand(EndEffectorState.CORAL_INTAKE)
+						).until(endEffectorStateHandler::isCoralIn),
+						new WaitCommand(StateMachineConstants.INTAKE_TIME_AFTER_BEAM_BREAK_SECONDS),
+						new ParallelCommandGroup(
+								elevatorStateHandler.setStateInstantCommand(ElevatorState.CLOSED),
+								armStateHandler.setStateInstantCommand(ArmState.CLOSED),
+								endEffectorStateHandler.setStateInstantCommand(EndEffectorState.HOLD_OBJECT)
+						)
+				));
 	}
 
 	private Command endState(RobotState state) {

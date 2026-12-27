@@ -13,19 +13,19 @@ public class IntakeStateHandler extends StateHandler<IntakeState> {
 
 	private final PivotStateHandler pivotStateHandler;
 	private final IntakeRollersStateHandler rollersStateHandler;
-	private final CANRangeSensor caNrange;
+	private final CANRangeSensor canRange;
 
 	public IntakeStateHandler(
 		String logPath,
 		IntakeState startingState,
 		PivotStateHandler pivotStateHandler,
 		IntakeRollersStateHandler rollersStateHandler,
-		CANRangeSensor caNrange
+		CANRangeSensor canRange
 	) {
 		super(logPath, startingState);
 		this.pivotStateHandler = pivotStateHandler;
 		this.rollersStateHandler = rollersStateHandler;
-		this.caNrange = caNrange;
+		this.canRange = canRange;
 	}
 
 	@Override
@@ -57,14 +57,14 @@ public class IntakeStateHandler extends StateHandler<IntakeState> {
 	}
 
 	public boolean isAlgaeIn() {
-		return caNrange.getDistance() < IntakeConstants.DISTANCE_FROM_ALGAE_SENSOR_TO_CONSIDER_ALGAE_IN_METERS
+		return canRange.getDistance() < IntakeConstants.DISTANCE_FROM_ALGAE_SENSOR_TO_CONSIDER_ALGAE_IN_METERS
 			&& pivotStateHandler.isBehindPosition(IntakeConstants.MAXIMUM_PIVOT_ANGLE_TO_CONSIDER_ALGAE_IN);
 	}
 
 	@Override
 	public void update() {
 		super.update();
-		caNrange.log();
+		canRange.log();
 		Logger.recordOutput(getLogPath() + "/IsAlgaeIn", isAlgaeIn());
 	}
 
