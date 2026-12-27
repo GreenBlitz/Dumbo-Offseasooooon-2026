@@ -18,15 +18,4 @@ public record RawObjectDetection(
 		return Math.abs(yawRadians) < Math.PI / 2 && Math.abs(pitchRadians) < Math.PI / 2;
 	}
 
-	public RawObjectDetection(
-		int classID,
-		OptionalDouble confidence,
-		double yawRadians,
-		double pitchRadians,
-		double areaPercentage,
-		Optional<BoundingBox> boundingBox
-	) {
-		this(classID, confidence, yawRadians, pitchRadians, areaPercentage, boundingBox, Optional.empty());
-	}
-
 }

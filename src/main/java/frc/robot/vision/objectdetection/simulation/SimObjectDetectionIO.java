@@ -9,7 +9,6 @@ import frc.robot.vision.objectdetection.observations.ObjectDetectionFrame.Timest
 import frc.robot.vision.objectdetection.observations.RawObjectDetection;
 import frc.utils.math.FieldMath;
 import frc.utils.math.ToleranceMath;
-import frc.utils.time.TimeUtil;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -87,15 +86,14 @@ public class SimObjectDetectionIO implements ObjectDetectionIO {
 	}
 
 	@Override
-	public void updateInputs(ObjectDetectionInputs inputs) {
-		updateInputs(inputs, TimeUtil.getCurrentTimeSeconds());
-	}
-
-	@Override
 	public void updateInputs(ObjectDetectionInputs inputs, double loopSeconds) {
-		inputs.beginPoll();
 		inputs.connected = connected;
-		long frame = (long) Math.floor((loopSeconds - settings.latencySeconds()) / settings.framePeriodSeconds());
+		double elapsed = loopSeconds - settings.latencySeconds();
+		if (elapsed < 0) {
+			return;
+		}
+		// Allow one rounding step at exact frame boundaries, e.g. 0.58 / 0.02.
+		long frame = (long) ((elapsed + Math.ulp(loopSeconds)) / settings.framePeriodSeconds());
 		if (frame <= lastFrame) {
 			return;
 		}
@@ -104,7 +102,7 @@ public class SimObjectDetectionIO implements ObjectDetectionIO {
 			return;
 		}
 
-		double capture = frame * settings.framePeriodSeconds();
+		double capture = Math.min(loopSeconds, frame * settings.framePeriodSeconds());
 		var camera = config.mountAt().apply(capture);
 		if (camera.isEmpty()) {
 			return;
@@ -155,9 +153,7 @@ public class SimObjectDetectionIO implements ObjectDetectionIO {
 		double area = 100 * box.widthPixels() * box.heightPixels() / settings.widthPixels() / settings.heightPixels();
 		double yaw = angle(x, settings.widthPixels());
 		double pitch = angle(y, settings.heightPixels());
-		Optional<String> label = config.model().classMapping().containsKey(id)
-			? Optional.of(config.model().expectedLabel(id))
-			: Optional.empty();
+		var label = Optional.ofNullable(config.model().expectedLabels().get(id));
 		return new RawObjectDetection(id, OptionalDouble.of(confidence), yaw, pitch, area, Optional.of(box), label);
 	}
 

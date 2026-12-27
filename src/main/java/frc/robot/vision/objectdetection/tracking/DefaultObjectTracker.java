@@ -21,7 +21,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.DoubleFunction;
@@ -33,7 +32,7 @@ public class DefaultObjectTracker implements ObjectTracker {
 	private final ObjectTrackingConfig config;
 	private final DoubleFunction<Optional<Pose2d>> currentPose;
 	private final DoubleFunction<Optional<Pose2d>> poseAt;
-	private final PriorityQueue<Measurement> pending = new PriorityQueue<>(ObjectAssociation.CAPTURE_ORDER);
+	private final TreeMap<Double, List<Measurement>> pending = new TreeMap<>();
 	private final Set<DetectionKey> pendingKeys = new HashSet<>();
 	private final List<Track> tracks = new ArrayList<>();
 	private List<TrackedObject> confirmed = List.of();
@@ -84,7 +83,7 @@ public class DefaultObjectTracker implements ObjectTracker {
 		var poses = new HashMap<Double, Optional<Pose2d>>();
 		observations.stream().sorted(ObjectAssociation.OBSERVATION_ORDER).forEach(observation -> enqueue(observation, nowSeconds, poses));
 		var alignment = config.alignment();
-		while (!pending.isEmpty() && pending.peek().time() + alignment.windowSeconds() + alignment.delaySeconds() <= nowSeconds) {
+		while (!pending.isEmpty() && pending.firstKey() + alignment.windowSeconds() + alignment.delaySeconds() <= nowSeconds) {
 			processWindow();
 		}
 		// A capture inside the delivery budget can still be in flight or queued. Only retain private matching state.
@@ -118,7 +117,7 @@ public class DefaultObjectTracker implements ObjectTracker {
 				|| time <= closedThrough
 				|| time > nowSeconds
 				|| nowSeconds >= time + config.expirationSeconds()
-				|| pending.size() >= config.alignment().capacity()
+				|| pendingKeys.size() >= config.alignment().capacity()
 				|| pendingKeys.contains(observation.key())
 		) {
 			dropped++;
@@ -132,23 +131,24 @@ public class DefaultObjectTracker implements ObjectTracker {
 		var relativePosition = observation.robotRelativeObjectTranslation().toTranslation2d();
 		var position = FieldMath.getTranslationRelativeToZero(cameraTimePose.get(), relativePosition);
 		pendingKeys.add(observation.key());
-		pending.add(new Measurement(observation, position));
+		pending.computeIfAbsent(time, timestamp -> new ArrayList<>()).add(new Measurement(observation, position));
 	}
 
 	private void processWindow() {
-		double start = pending.peek().time();
+		double start = pending.firstKey();
 		double end = start + config.alignment().windowSeconds();
 		var byCamera = new TreeMap<String, List<Measurement>>();
-		while (!pending.isEmpty() && pending.peek().time() <= end) {
-			Measurement measurement = pending.peek();
-			var frame = byCamera.computeIfAbsent(measurement.source(), name -> new ArrayList<>());
-			if (!frame.isEmpty() && frame.get(0).time() != measurement.time()) {
-				// A second exposure from this camera starts a separate tracking update.
-				end = Math.nextDown(measurement.time());
+		while (!pending.isEmpty() && pending.firstKey() <= end) {
+			// Keep simultaneous captures together when any camera starts its next exposure.
+			var captures = pending.firstEntry();
+			if (captures.getValue().stream().anyMatch(measurement -> byCamera.containsKey(measurement.source()))) {
+				end = Math.nextDown(captures.getKey());
 				break;
 			}
-			pendingKeys.remove(measurement.observation().key());
-			frame.add(pending.remove());
+			for (Measurement measurement : pending.pollFirstEntry().getValue()) {
+				pendingKeys.remove(measurement.observation().key());
+				byCamera.computeIfAbsent(measurement.source(), name -> new ArrayList<>()).add(measurement);
+			}
 		}
 		closedThrough = end;
 		var groups = ObjectAssociation.group(byCamera.values(), config.alignment().distanceMeters());

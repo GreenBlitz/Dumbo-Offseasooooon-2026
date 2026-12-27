@@ -16,7 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 
-public class ObjectDetectionProcessor {
+public record ObjectDetectionProcessor(ObjectDetectionConfig config) {
 
 	public record Result(
 		List<DetectedObjectObservation> observations,
@@ -34,12 +34,6 @@ public class ObjectDetectionProcessor {
 			rejections = Map.copyOf(rejections);
 		}
 
-	}
-
-	private final ObjectDetectionConfig config;
-
-	public ObjectDetectionProcessor(ObjectDetectionConfig config) {
-		this.config = config;
 	}
 
 	public Result processFrame(ObjectDetectionFrame frame) {
@@ -65,11 +59,8 @@ public class ObjectDetectionProcessor {
 			bearings.add(new ObjectBearing(key, type, frame.captureTimeSeconds(), raw));
 		}
 
-		if (config.mode() == Mode.CLUSTER) {
+		if (bearings.isEmpty() || config.mode() == Mode.CLUSTER) {
 			return new Result(List.of(), List.of(), bearings, rejections);
-		}
-		if (bearings.isEmpty()) {
-			return new Result(List.of(), List.of(), List.of(), rejections);
 		}
 		var camera = config.mountAt().apply(frame.captureTimeSeconds());
 		if (camera.isEmpty()) {

@@ -125,13 +125,7 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 	}
 
 	@Override
-	public void updateInputs(ObjectDetectionInputs inputs) {
-		updateInputs(inputs, Double.POSITIVE_INFINITY);
-	}
-
-	@Override
 	public void updateInputs(ObjectDetectionInputs inputs, double loopSeconds) {
-		inputs.beginPoll();
 		inputs.session = session;
 		TimestampedString sample = subscriber.getAtomic();
 		// AdvantageKit freezes the loop clock before this read. A publication may be newer than the loop while capture is older.
@@ -195,41 +189,36 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 			inputs.status = InputStatus.MALFORMED;
 			return;
 		}
-		inputs.session = sessionFor(decoded);
+		if (!updateSession(decoded)) {
+			inputs.status = InputStatus.OUT_OF_ORDER;
+			return;
+		}
+		inputs.session = session;
 		inputs.captureTimeSeconds = capture;
 		inputs.latencySeconds = decoded.latencySeconds();
 		inputs.timestampOrigin = TimestampOrigin.PUBLICATION_MINUS_LATENCY;
 		inputs.setDetections(decoded.detections(), decoded.malformedIndices());
 	}
 
-	private long sessionFor(DecodeResult next) {
-		if (bootAfterMicros >= 0 && !next.bootedAfter(bootAfterMicros)) {
-			return session - 1;
+	private boolean updateSession(DecodeResult next) {
+		if (next.publishMicros() <= lastWrongModeMicros || bootAfterMicros >= 0 && !next.bootedAfter(bootAfterMicros)) {
+			return false;
 		}
-		// Pipelines can have independent frame counters even while camera uptime keeps advancing.
-		if (next.publishMicros() <= lastWrongModeMicros) {
-			return session;
+		if (previous != null && next.publishMicros() <= previous.publishMicros()) {
+			return next.publishMicros() == previous.publishMicros() && next.frameID() == previous.frameID();
 		}
-		if (
-			previous != null
-				&& next.publishMicros() > previous.publishMicros()
-				&& (previous.publishMicros() < lastWrongModeMicros || previous.pipelineIndex() != next.pipelineIndex())
-		) {
+		// Pipeline switches can restart the counter without rebooting the camera.
+		if (previous != null && (previous.publishMicros() < lastWrongModeMicros || previous.pipelineIndex() != next.pipelineIndex())) {
 			session++;
 		} else if (previous != null && !next.follows(previous)) {
-			if (
-				next.publishMicros() <= previous.publishMicros()
-					|| next.captureSeconds() < previous.captureSeconds()
-					|| next.cameraUptimeMicros() >= previous.cameraUptimeMicros()
-					|| next.frameID() > previous.frameID()
-					|| !next.bootedAfter(previous.publishMicros())
-			) {
-				return session;
+			// A republished old exposure may have a larger frame ID than the new pipeline.
+			if (!next.couldBeRestartAfter(previous)) {
+				return next.frameID() == previous.frameID();
 			}
-			// A single reordered packet cannot establish a restart on a live connection.
+			// Require two advancing frames to confirm a restart on a live connection.
 			if (!disconnected && (restartCandidate == null || !next.follows(restartCandidate))) {
 				restartCandidate = next;
-				return session;
+				return false;
 			}
 			bootAfterMicros = previous.publishMicros();
 			session++;
@@ -237,7 +226,7 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 		previous = next;
 		restartCandidate = null;
 		disconnected = false;
-		return session;
+		return true;
 	}
 
 	@Override

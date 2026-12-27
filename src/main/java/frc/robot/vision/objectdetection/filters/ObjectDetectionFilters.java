@@ -71,21 +71,19 @@ public record ObjectDetectionFilters(
 	}
 
 	public Optional<DetectionRejectionReason> checkRaw(RawObjectDetection raw, ObjectModelConfig model) {
-		if (!model.classMapping().containsKey(raw.classID())) {
+		var type = model.classMapping().get(raw.classID());
+		if (type == null) {
 			return Optional.of(UNKNOWN_CLASS);
 		}
-		var limits = typeLimits.get(model.classMapping().get(raw.classID()));
+		var limits = typeLimits.get(type);
 		if (raw.label().isEmpty() && model.requireLabel()) {
 			return Optional.of(MISSING_LABEL);
 		}
-		if (raw.label().isPresent() && !raw.label().get().equals(model.expectedLabel(raw.classID()))) {
+		if (raw.label().isPresent() && !raw.label().get().equals(model.expectedLabels().get(raw.classID()))) {
 			return Optional.of(LABEL_MISMATCH);
 		}
 		if (!raw.hasValidAngles()) {
 			return Optional.of(INVALID_ANGLES);
-		}
-		if (raw.confidence().isEmpty() && model.requireConfidence()) {
-			return Optional.of(MISSING_CONFIDENCE);
 		}
 		if (raw.confidence().isPresent()) {
 			double score = raw.confidence().getAsDouble();
@@ -95,6 +93,8 @@ public record ObjectDetectionFilters(
 			if (score < (limits == null ? model.minimumConfidence() : limits.minimumConfidence())) {
 				return Optional.of(LOW_CONFIDENCE);
 			}
+		} else if (model.requireConfidence()) {
+			return Optional.of(MISSING_CONFIDENCE);
 		}
 		if (!ToleranceMath.isInRange(raw.areaPercentage(), 0, 100)) {
 			return Optional.of(INVALID_AREA);
@@ -115,18 +115,7 @@ public record ObjectDetectionFilters(
 		OptionalDouble errorMeters
 	) {
 		var limits = typeLimits.get(bearing.type());
-		if (limits == null) {
-			return checkPosition(position, errorMeters);
-		}
-		return checkPosition(position, errorMeters, limits.maximumRangeMeters())
-			.or(() -> limits.box().flatMap(filter -> filter.checkWidth(camera, bearing, position)));
-	}
-
-	public Optional<DetectionRejectionReason> checkPosition(Translation3d position, OptionalDouble errorMeters) {
-		return checkPosition(position, errorMeters, maximumRangeMeters);
-	}
-
-	private Optional<DetectionRejectionReason> checkPosition(Translation3d position, OptionalDouble errorMeters, double rangeMeters) {
+		double rangeMeters = limits == null ? maximumRangeMeters : limits.maximumRangeMeters();
 		if (!Double.isFinite(position.getNorm())) {
 			return Optional.of(INVALID_GEOMETRY);
 		}
@@ -144,7 +133,7 @@ public record ObjectDetectionFilters(
 				return Optional.of(HIGH_UNCERTAINTY);
 			}
 		}
-		return Optional.empty();
+		return limits == null ? Optional.empty() : limits.box().flatMap(filter -> filter.checkWidth(camera, bearing, position));
 	}
 
 }

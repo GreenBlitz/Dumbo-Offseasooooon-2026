@@ -29,8 +29,6 @@ final class ObjectAssociation {
 		.thenComparing(o -> o.key().source())
 		.thenComparingInt(o -> o.key().detectionIndex());
 
-	static final Comparator<Measurement> CAPTURE_ORDER = Comparator.comparing(Measurement::observation, OBSERVATION_ORDER);
-
 	private static final Comparator<Measurement> PREFERENCE = Comparator
 		.comparingDouble((Measurement measurement) -> measurement.observation.positionErrorMeters().orElse(Double.POSITIVE_INFINITY))
 		.thenComparing(Comparator.comparingDouble(Measurement::time).reversed())

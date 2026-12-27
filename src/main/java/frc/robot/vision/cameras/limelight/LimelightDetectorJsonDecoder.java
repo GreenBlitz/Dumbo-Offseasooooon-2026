@@ -69,6 +69,15 @@ final class LimelightDetectorJsonDecoder {
 				&& captureSeconds() >= previous.captureSeconds();
 		}
 
+		boolean couldBeRestartAfter(DecodeResult previous) {
+			// A restarted counter can already be ahead. In that case require the full uptime to fit between publications.
+			return cameraUptimeMicros < previous.cameraUptimeMicros
+				&& captureSeconds() >= previous.captureSeconds()
+				&& (frameID <= previous.frameID
+					? bootedAfter(previous.publishMicros)
+					: cameraUptimeMicros <= publishMicros - previous.publishMicros);
+		}
+
 		boolean bootedAfter(long previousMicros) {
 			// Allow timing jitter across the independent camera and robot clocks.
 			return cameraUptimeMicros - 1_000_000L <= publishMicros - previousMicros;

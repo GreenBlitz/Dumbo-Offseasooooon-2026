@@ -16,30 +16,7 @@ public record ObjectTrackingConfig(
 	double maximumPoseGapSeconds
 ) {
 
-	public ObjectTrackingConfig(
-		int confirmationHits,
-		double expirationSeconds,
-		double associationDistanceMeters,
-		double maximumSpeedMetersPerSecond,
-		double alpha,
-		double beta,
-		double maximumPoseStepMeters,
-		double maximumHeadingStepRadians,
-		Alignment alignment
-	) {
-		this(
-			confirmationHits,
-			expirationSeconds,
-			associationDistanceMeters,
-			maximumSpeedMetersPerSecond,
-			alpha,
-			beta,
-			maximumPoseStepMeters,
-			maximumHeadingStepRadians,
-			alignment,
-			3 * TimeUtil.DEFAULT_CYCLE_TIME_SECONDS
-		);
-	}
+	public static final double DEFAULT_MAXIMUM_POSE_GAP_SECONDS = 3 * TimeUtil.DEFAULT_CYCLE_TIME_SECONDS;
 
 	/** Hold only tracking measurements until the capture window and the allowed delivery delay have elapsed. */
 	public record Alignment(double windowSeconds, double delaySeconds, double distanceMeters, int capacity) {

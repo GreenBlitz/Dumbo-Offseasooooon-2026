@@ -4,39 +4,52 @@ import edu.wpi.first.math.geometry.Pose2d;
 import frc.robot.RobotType;
 import frc.robot.vision.DetectedObjectType;
 import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO;
+import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.Profile;
 import frc.robot.vision.objectdetection.ObjectDetectionManager.Source;
 import frc.robot.vision.objectdetection.configuration.ObjectDetectionConfig;
 import frc.robot.vision.objectdetection.configuration.ObjectModelConfig;
 import frc.robot.vision.objectdetection.configuration.ObjectTrackingConfig;
 import frc.robot.vision.objectdetection.interfaces.ObjectDetectionIO;
+import frc.robot.vision.objectdetection.simulation.SimObjectDetectionIO;
+import frc.robot.vision.objectdetection.simulation.SimObjectDetectionIO.Settings;
+import frc.robot.vision.objectdetection.simulation.SimObjectDetectionIO.Target;
 import frc.robot.vision.objectdetection.tracking.DefaultObjectTracker;
 import frc.utils.TimedValue;
 import frc.utils.alerts.Alert;
 import frc.utils.time.TimeUtil;
 import org.littletonrobotics.junction.Logger;
 
-import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
-import java.util.function.BiFunction;
+import java.util.function.DoubleFunction;
 import java.util.function.Supplier;
 
 public final class ObjectDetectionConstants {
 
-	/** Delay construction so one bad calibration cannot prevent the other cameras or the robot from starting. */
-	public record Camera(
-		String name,
-		Supplier<ObjectDetectionConfig> config,
-		BiFunction<String, ObjectDetectionConfig, ObjectDetectionIO> real,
-		BiFunction<String, ObjectDetectionConfig, ObjectDetectionIO> simulation
-	) {}
+	/** Only the selected IO is opened. Replay uses the camera name alone. */
+	public record Camera(String name, ObjectDetectionConfig config, Supplier<ObjectDetectionIO> real, Supplier<ObjectDetectionIO> simulation) {
+
+		private Source open(RobotType mode) {
+			ObjectDetectionIO io = switch (mode) {
+				case REAL -> real.get();
+				case SIMULATION -> simulation.get();
+				case REPLAY -> this::name;
+			};
+			if (!name.equals(io.getName())) {
+				throw new IllegalArgumentException("IO name does not match camera name");
+			}
+			return new Source(io, config);
+		}
+
+	}
 
 	private ObjectDetectionConstants() {}
 
 	public static ObjectDetectionManager create(RobotType mode, Supplier<Optional<TimedValue<Pose2d>>> poseSample) {
-		// Register dedicated detector cameras here once the season's model, mount and pipeline are calibrated.
-		List<Camera> cameras = List.of();
+		// Register one method reference per calibrated camera, e.g. ObjectDetectionConstants::frontCamera.
+		List<Supplier<Camera>> cameras = List.of();
 		Optional<ObjectTrackingConfig> tracking = Optional.empty();
 		return new ObjectDetectionManager(
 			createSources(mode, cameras),
@@ -47,54 +60,43 @@ public final class ObjectDetectionConstants {
 
 	public static Camera limelight(
 		String name,
-		Supplier<ObjectDetectionConfig> config,
-		Supplier<LimelightObjectDetectionIO.Profile> profile,
-		BiFunction<String, ObjectDetectionConfig, ObjectDetectionIO> simulation
+		ObjectDetectionConfig config,
+		Profile profile,
+		Settings simulation,
+		DoubleFunction<List<Target>> scene
 	) {
-		return new Camera(name, config, (cameraName, settings) -> {
-			var wire = profile.get();
-			if (wire.maxDetections() != settings.limits().maximumDetections()) {
+		return new Camera(name, config, () -> {
+			if (profile.maxDetections() != config.limits().maximumDetections()) {
 				throw new IllegalArgumentException("Limelight and processing detection limits disagree");
 			}
-			settings.validateResolution(wire.imageWidthPixels(), wire.imageHeightPixels());
-			return new LimelightObjectDetectionIO(cameraName, wire);
-		}, simulation);
+			config.validateResolution(profile.imageWidthPixels(), profile.imageHeightPixels());
+			return new LimelightObjectDetectionIO(name, profile);
+		}, () -> new SimObjectDetectionIO(name, config, simulation, scene));
 	}
 
-	public static List<Source> createSources(RobotType mode, List<Camera> cameras) {
-		var sources = new ArrayList<Source>();
-		var types = new HashSet<DetectedObjectType>();
-		var names = new HashSet<String>();
+	public static List<Source> createSources(RobotType mode, List<Supplier<Camera>> cameras) {
+		var sources = new LinkedHashMap<String, Source>();
+		Map<String, DetectedObjectType> types = Map.of();
 		for (int i = 0; i < cameras.size(); i++) {
-			Camera camera = cameras.get(i);
-			String name = camera.name();
+			String name = "#" + i;
 			try {
-				ObjectDetectionIO.validateName(name);
-				if (names.contains(name)) {
+				Camera camera = cameras.get(i).get();
+				name = ObjectDetectionIO.validateName(camera.name());
+				if (sources.containsKey(name)) {
 					throw new IllegalArgumentException("Duplicate camera name");
 				}
-				var config = camera.config().get();
-				var definitions = config.model().classMapping().values();
-				definitions.forEach(type -> ObjectModelConfig.validateType(types, type));
-				ObjectDetectionIO io = switch (mode) {
-					case REAL -> camera.real().apply(name, config);
-					case SIMULATION -> camera.simulation().apply(name, config);
-					case REPLAY -> () -> name;
-				};
-				if (!name.equals(io.getName())) {
-					throw new IllegalArgumentException("IO name does not match camera name");
-				}
-				sources.add(new Source(io, config));
-				types.addAll(definitions);
-				names.add(name);
-				Logger.recordOutput("ObjectDetection/Cameras/" + name + "/Model", config.model().modelName());
+				var model = camera.config().model();
+				var definitions = ObjectModelConfig.mergeTypes(types, model.classMapping().values());
+				sources.put(name, camera.open(mode));
+				types = definitions;
+				Logger.recordOutput("ObjectDetection/Cameras/" + name + "/Model", model.modelName());
 			} catch (RuntimeException exception) {
 				String error = "Disabled detector " + name + " because " + exception;
 				Logger.recordOutput("ObjectDetection/ConfigurationError/" + i, error);
 				new Alert(Alert.AlertType.WARNING, error).report();
 			}
 		}
-		return List.copyOf(sources);
+		return List.copyOf(sources.values());
 	}
 
 }

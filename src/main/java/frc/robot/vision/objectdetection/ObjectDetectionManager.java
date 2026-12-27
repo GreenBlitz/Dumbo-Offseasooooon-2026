@@ -3,8 +3,8 @@ package frc.robot.vision.objectdetection;
 import frc.robot.vision.DetectedObjectObservation;
 import frc.robot.vision.interfaces.ObjectDetector;
 import frc.robot.vision.objectdetection.ObjectDetectionProcessor.Result;
-import frc.robot.vision.objectdetection.configuration.ObjectDetectionConfig.Limits;
 import frc.robot.vision.objectdetection.configuration.ObjectDetectionConfig;
+import frc.robot.vision.objectdetection.configuration.ObjectDetectionConfig.Limits;
 import frc.robot.vision.objectdetection.filters.DetectionRejectionReason;
 import frc.robot.vision.objectdetection.interfaces.ObjectDetectionIO;
 import frc.robot.vision.objectdetection.interfaces.ObjectDetectionIO.InputStatus;
@@ -32,21 +32,6 @@ public class ObjectDetectionManager implements ObjectDetector.Managed {
 
 		public Source(ObjectDetectionIO io, ObjectDetectionConfig config) {
 			this(io, config.limits(), new ObjectDetectionProcessor(config)::processFrame);
-		}
-
-		public Source(
-			ObjectDetectionIO io,
-			int pipeline,
-			double maximumAgeSeconds,
-			int maximumDetections,
-			Function<ObjectDetectionFrame, List<DetectedObjectObservation>> processor
-		) {
-			this(
-				io,
-				new Limits(pipeline, maximumAgeSeconds, maximumDetections),
-				frame -> new Result(processor.apply(frame), List.of(), List.of(), Map.of())
-			);
-			Objects.requireNonNull(processor);
 		}
 
 		public Source {
@@ -238,7 +223,7 @@ public class ObjectDetectionManager implements ObjectDetector.Managed {
 			if (inputs.session < 0) {
 				return clear(SourceStatus.MALFORMED);
 			}
-			if (inputs.session < session) {
+			if (inputs.status == InputStatus.OUT_OF_ORDER || inputs.session < session) {
 				return SourceStatus.OUT_OF_ORDER;
 			}
 			if (inputs.session > session) {
