@@ -28,6 +28,9 @@ import frc.robot.subsystems.swerve.factories.modules.ModulesFactory;
 import frc.robot.vision.cameras.limelight.Limelight;
 import frc.robot.vision.cameras.limelight.LimelightFilters;
 import frc.robot.vision.cameras.limelight.LimelightStdDevCalculations;
+import frc.robot.vision.interfaces.ObjectDetector;
+import frc.robot.vision.objectdetection.ObjectDetectionConstants;
+import frc.robot.vision.objectdetection.ObjectDetectionManager;
 import frc.utils.angle2d.Angle2d;
 import frc.utils.auto.PathPlannerAutoWrapper;
 import frc.utils.battery.BatteryUtil;
@@ -56,6 +59,7 @@ public class Robot {
 	private final IMUWrapper imu;
 	private final IPoseEstimator poseEstimator;
 	private final List<Limelight> limelights;
+	private final ObjectDetectionManager objectDetectionManager;
 
 	public Robot() {
 		BatteryUtil.scheduleLimiter();
@@ -121,6 +125,7 @@ public class Robot {
 
 		swerve.setHeadingSupplier(() -> Angle2d.fromRotation2d(poseEstimator.getEstimatedPose().getRotation()));
 
+		this.objectDetectionManager = ObjectDetectionConstants.create(ROBOT_TYPE);
 		configureBrakeStateChooser();
 	}
 
@@ -148,6 +153,7 @@ public class Robot {
 
 		BatteryUtil.logStatus();
 		BusChain.logChainsStatuses();
+		objectDetectionManager.update();
 		CommandScheduler.getInstance().run(); // Should be last
 	}
 
@@ -173,6 +179,10 @@ public class Robot {
 
 	public DynamicMotionMagicArm getArm() {
 		return arm;
+	}
+
+	public ObjectDetector getObjectDetector() {
+		return objectDetectionManager;
 	}
 
 	public List<Limelight> getLimelights() {
