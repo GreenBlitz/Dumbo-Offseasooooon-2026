@@ -19,11 +19,17 @@ public interface ObjectDetectionIO {
 	/** Report connection and session on each poll. Increase session on a confirmed restart. */
 	void updateInputs(ObjectDetectionInputs inputs);
 
+	/** Adapters with a live clock may defer exposures newer than the deterministic loop timestamp. */
+	default void updateInputs(ObjectDetectionInputs inputs, double loopSeconds) {
+		updateInputs(inputs);
+	}
+
 	enum InputStatus {
 		/** Leave the previous measurement to expire on its original timestamp. */
 		NO_UPDATE,
 		/** Supply one complete publication, including a valid empty scene. */
 		FRAME,
+		WRONG_PIPELINE,
 		MALFORMED,
 		OVERFLOW,
 		IO_ERROR

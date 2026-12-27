@@ -130,7 +130,7 @@ public class ObjectDetectionManager implements ObjectDetector {
 		private void update(double nowSeconds) {
 			inputs.beginPoll();
 			try {
-				source.io().updateInputs(inputs);
+				source.io().updateInputs(inputs, nowSeconds);
 			} catch (RuntimeException exception) {
 				inputs.status = InputStatus.IO_ERROR;
 				Logger.recordOutput(logPath + "/LastIOError", exception.toString());
@@ -178,6 +178,11 @@ public class ObjectDetectionManager implements ObjectDetector {
 			}
 			if (inputs.status == InputStatus.NO_UPDATE) {
 				return SourceStatus.NO_UPDATE;
+			}
+			if (inputs.status == InputStatus.WRONG_PIPELINE) {
+				return inputs.publishMicros < lastPublishMicros || inputs.frameID < lastFrameID
+					? SourceStatus.OUT_OF_ORDER
+					: SourceStatus.WRONG_PIPELINE;
 			}
 			if (inputs.status == InputStatus.OVERFLOW) {
 				return SourceStatus.OVERFLOW;
