@@ -2,6 +2,8 @@ package frc.robot.vision.objectdetection;
 
 import edu.wpi.first.math.geometry.Translation3d;
 import frc.robot.vision.DetectedObjectObservation;
+import frc.robot.vision.objectdetection.ObjectDetectionProcessor.Result;
+import frc.robot.vision.objectdetection.filters.DetectionRejectionReason;
 import org.littletonrobotics.junction.Logger;
 
 import java.util.List;
@@ -17,6 +19,16 @@ public final class ObjectDetectionLog {
 	) {}
 
 	private ObjectDetectionLog() {}
+
+	static void recordResult(String logPath, Result result, long droppedFrames) {
+		recordObservations(logPath + "/Observations", result.observations());
+		Logger.recordOutput(logPath + "/Accepted", result.observations().size());
+		Logger.recordOutput(logPath + "/Clusters", result.clusters().size());
+		Logger.recordOutput(logPath + "/DroppedFrames", droppedFrames);
+		for (DetectionRejectionReason reason : DetectionRejectionReason.values()) {
+			Logger.recordOutput(logPath + "/Rejected/" + reason, result.rejections().getOrDefault(reason, 0));
+		}
+	}
 
 	public static void recordObservations(String path, List<DetectedObjectObservation> observations) {
 		var names = new String[observations.size()];

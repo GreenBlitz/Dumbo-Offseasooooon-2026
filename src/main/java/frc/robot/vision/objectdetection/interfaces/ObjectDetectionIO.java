@@ -17,6 +17,14 @@ public interface ObjectDetectionIO {
 
 	String getName();
 
+	/** Names identify both the camera and its AdvantageKit log path. */
+	static String validateName(String name) {
+		if (name == null || name.isBlank() || name.contains("/")) {
+			throw new IllegalArgumentException("Invalid object detection source name " + name);
+		}
+		return name;
+	}
+
 	/** Report connection and session on each poll. Increase session on a confirmed restart. */
 	void updateInputs(ObjectDetectionInputs inputs);
 
@@ -59,18 +67,18 @@ public interface ObjectDetectionIO {
 		public double latencySeconds;
 		public TimestampOrigin timestampOrigin = TimestampOrigin.UNKNOWN;
 
-		public int[] classIDs = new int[0];
+		public int[] classIDs = Empty.INTS;
 		// Empty arrays also support replaying earlier logs without labels or skipped entries.
 		public String[] classLabels = Empty.LABELS;
 		public int[] malformedIndices = Empty.INTS;
-		public double[] yawRadians = new double[0];
-		public double[] pitchRadians = new double[0];
-		public double[] areaPercentage = new double[0];
-		public boolean[] hasConfidence = new boolean[0];
-		public double[] confidence = new double[0];
-		public boolean[] hasBox = new boolean[0];
+		public double[] yawRadians = Empty.VALUES;
+		public double[] pitchRadians = Empty.VALUES;
+		public double[] areaPercentage = Empty.VALUES;
+		public boolean[] hasConfidence = Empty.FLAGS;
+		public double[] confidence = Empty.VALUES;
+		public boolean[] hasBox = Empty.FLAGS;
 		// Reserve center X, center Y, width and height for every detection, including missing boxes.
-		public double[] boxPixels = new double[0];
+		public double[] boxPixels = Empty.VALUES;
 
 		/** A FRAME must supply its own metadata and payload. Missing data is distinct from an explicit empty scene. */
 		public void beginPoll() {
@@ -86,13 +94,8 @@ public interface ObjectDetectionIO {
 			classIDs = null;
 			classLabels = Empty.LABELS;
 			malformedIndices = Empty.INTS;
-			yawRadians = null;
-			pitchRadians = null;
-			areaPercentage = null;
-			hasConfidence = null;
-			confidence = null;
-			hasBox = null;
-			boxPixels = null;
+			yawRadians = pitchRadians = areaPercentage = confidence = boxPixels = null;
+			hasConfidence = hasBox = null;
 		}
 
 		/** Adapters can supply domain objects without depending on the AdvantageKit array layout. */
@@ -102,10 +105,7 @@ public interface ObjectDetectionIO {
 
 		public void setDetections(List<RawObjectDetection> detections, List<Integer> malformed) {
 			int count = detections.size();
-			malformedIndices = malformed.isEmpty() ? Empty.INTS : new int[malformed.size()];
-			for (int i = 0; i < malformed.size(); i++) {
-				malformedIndices[i] = malformed.get(i);
-			}
+			malformedIndices = malformed.isEmpty() ? Empty.INTS : malformed.stream().mapToInt(Integer::intValue).toArray();
 			if (count == 0) {
 				classLabels = Empty.LABELS;
 				classIDs = Empty.INTS;
@@ -157,6 +157,16 @@ public interface ObjectDetectionIO {
 
 		public boolean exceedsLimit(int maximumDetections) {
 			return classIDs != null && malformedIndices != null && classIDs.length > maximumDetections - malformedIndices.length;
+		}
+
+		public boolean hasValidTime(double nowSeconds) {
+			return timestampOrigin != null
+				&& timestampOrigin != TimestampOrigin.UNKNOWN
+				&& Double.isFinite(captureTimeSeconds)
+				&& captureTimeSeconds >= 0
+				&& captureTimeSeconds <= nowSeconds
+				&& Double.isFinite(latencySeconds)
+				&& latencySeconds >= 0;
 		}
 
 		public boolean hasValidLayout() {

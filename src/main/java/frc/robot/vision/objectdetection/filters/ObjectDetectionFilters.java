@@ -6,6 +6,7 @@ import frc.robot.vision.DetectedObjectType;
 import frc.robot.vision.objectdetection.configuration.ObjectModelConfig;
 import frc.robot.vision.objectdetection.observations.ObjectBearing;
 import frc.robot.vision.objectdetection.observations.RawObjectDetection;
+import frc.utils.math.ToleranceMath;
 
 import java.util.Map;
 import java.util.Objects;
@@ -34,7 +35,7 @@ public record ObjectDetectionFilters(
 		public TypeLimits {
 			Objects.requireNonNull(box);
 			validateLimits(minimumAreaPercentage, maximumRangeMeters);
-			if (!Double.isFinite(minimumConfidence) || minimumConfidence < 0 || minimumConfidence > 1) {
+			if (!ToleranceMath.isInRange(minimumConfidence, 0, 1)) {
 				throw new IllegalArgumentException("Invalid confidence threshold");
 			}
 		}
@@ -64,13 +65,7 @@ public record ObjectDetectionFilters(
 	}
 
 	private static void validateLimits(double minimumAreaPercentage, double maximumRangeMeters) {
-		if (
-			!Double.isFinite(minimumAreaPercentage)
-				|| minimumAreaPercentage < 0
-				|| minimumAreaPercentage > 100
-				|| !Double.isFinite(maximumRangeMeters)
-				|| maximumRangeMeters <= 0
-		) {
+		if (!ToleranceMath.isInRange(minimumAreaPercentage, 0, 100) || !Double.isFinite(maximumRangeMeters) || maximumRangeMeters <= 0) {
 			throw new IllegalArgumentException("Invalid object detection filters");
 		}
 	}
@@ -86,7 +81,7 @@ public record ObjectDetectionFilters(
 		if (raw.label().isPresent() && !raw.label().get().equals(model.expectedLabel(raw.classID()))) {
 			return Optional.of(LABEL_MISMATCH);
 		}
-		if (!validAngle(raw.yawRadians()) || !validAngle(raw.pitchRadians())) {
+		if (!raw.hasValidAngles()) {
 			return Optional.of(INVALID_ANGLES);
 		}
 		if (raw.confidence().isEmpty() && model.requireConfidence()) {
@@ -94,14 +89,14 @@ public record ObjectDetectionFilters(
 		}
 		if (raw.confidence().isPresent()) {
 			double score = raw.confidence().getAsDouble();
-			if (!Double.isFinite(score) || score < 0 || score > 1) {
+			if (!ToleranceMath.isInRange(score, 0, 1)) {
 				return Optional.of(INVALID_CONFIDENCE);
 			}
 			if (score < (limits == null ? model.minimumConfidence() : limits.minimumConfidence())) {
 				return Optional.of(LOW_CONFIDENCE);
 			}
 		}
-		if (!Double.isFinite(raw.areaPercentage()) || raw.areaPercentage() < 0 || raw.areaPercentage() > 100) {
+		if (!ToleranceMath.isInRange(raw.areaPercentage(), 0, 100)) {
 			return Optional.of(INVALID_AREA);
 		}
 		if (raw.areaPercentage() < (limits == null ? minimumAreaPercentage : limits.minimumAreaPercentage())) {
@@ -150,10 +145,6 @@ public record ObjectDetectionFilters(
 			}
 		}
 		return Optional.empty();
-	}
-
-	private static boolean validAngle(double radians) {
-		return Math.abs(radians) < Math.PI / 2;
 	}
 
 }

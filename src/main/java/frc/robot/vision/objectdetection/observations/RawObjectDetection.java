@@ -14,6 +14,10 @@ public record RawObjectDetection(
 	Optional<String> label
 ) {
 
+	public boolean hasValidAngles() {
+		return Math.abs(yawRadians) < Math.PI / 2 && Math.abs(pitchRadians) < Math.PI / 2;
+	}
+
 	public RawObjectDetection(
 		int classID,
 		OptionalDouble confidence,

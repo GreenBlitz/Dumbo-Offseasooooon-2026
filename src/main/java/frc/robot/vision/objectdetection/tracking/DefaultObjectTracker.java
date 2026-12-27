@@ -11,6 +11,8 @@ import frc.robot.vision.objectdetection.observations.TrackedObject;
 import frc.robot.vision.objectdetection.tracking.ObjectAssociation.Group;
 import frc.robot.vision.objectdetection.tracking.ObjectAssociation.Measurement;
 import frc.utils.TimedValue;
+import frc.utils.math.FieldMath;
+import frc.utils.math.ToleranceMath;
 import org.littletonrobotics.junction.Logger;
 
 import java.util.ArrayList;
@@ -127,8 +129,8 @@ public class DefaultObjectTracker implements ObjectTracker {
 			dropped++;
 			return;
 		}
-		var pose = cameraTimePose.get();
-		var position = observation.robotRelativeObjectTranslation().toTranslation2d().rotateBy(pose.getRotation()).plus(pose.getTranslation());
+		var relativePosition = observation.robotRelativeObjectTranslation().toTranslation2d();
+		var position = FieldMath.getTranslationRelativeToZero(cameraTimePose.get(), relativePosition);
 		pendingKeys.add(observation.key());
 		pending.add(new Measurement(observation, position));
 	}
@@ -163,7 +165,7 @@ public class DefaultObjectTracker implements ObjectTracker {
 	}
 
 	private boolean jumped(Pose2d pose) {
-		return pose.getTranslation().getDistance(previousPose.getTranslation()) > config.maximumPoseStepMeters()
+		return !ToleranceMath.isNear(previousPose.getTranslation(), pose.getTranslation(), config.maximumPoseStepMeters())
 			|| Math.abs(pose.getRotation().minus(previousPose.getRotation()).getRadians()) > config.maximumHeadingStepRadians();
 	}
 
@@ -216,12 +218,12 @@ public class DefaultObjectTracker implements ObjectTracker {
 		private double distance(Group group) {
 			Measurement measurement = group.best();
 			double dt = measurement.time() - lastSeen;
+			double maximumDistance = config.associationDistanceMeters() + config.maximumSpeedMetersPerSecond() * dt;
 			if (
 				!type.equals(measurement.observation().type())
 					|| dt <= 0
 					|| expired(measurement.time())
-					|| position.getDistance(measurement.position())
-						> config.associationDistanceMeters() + config.maximumSpeedMetersPerSecond() * dt
+					|| !ToleranceMath.isNear(position, measurement.position(), maximumDistance)
 			) {
 				return Double.POSITIVE_INFINITY;
 			}
@@ -243,9 +245,9 @@ public class DefaultObjectTracker implements ObjectTracker {
 		}
 
 		private TrackedObject snapshot(Pose2d pose, double nowSeconds) {
-			var inverse = pose.getRotation().unaryMinus();
-			var relative = predict(nowSeconds).minus(pose.getTranslation()).rotateBy(inverse);
-			return new TrackedObject(id, type, relative, velocity.rotateBy(inverse), lastSeen, hits, evidence);
+			var relative = FieldMath.getRelativeTranslation(pose, predict(nowSeconds));
+			var robotVelocity = velocity.rotateBy(pose.getRotation().unaryMinus());
+			return new TrackedObject(id, type, relative, robotVelocity, lastSeen, hits, evidence);
 		}
 
 	}

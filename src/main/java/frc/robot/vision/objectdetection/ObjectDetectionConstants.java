@@ -79,11 +79,13 @@ public final class ObjectDetectionConstants {
 		var sources = new ArrayList<Source>();
 		var types = new HashSet<DetectedObjectType>();
 		var names = new HashSet<String>();
-		for (Camera camera : cameras) {
+		for (int i = 0; i < cameras.size(); i++) {
+			Camera camera = cameras.get(i);
 			String name = camera.name();
 			try {
-				if (name == null || name.isBlank() || name.contains("/") || names.contains(name)) {
-					throw new IllegalArgumentException("Invalid or duplicate camera name");
+				ObjectDetectionIO.validateName(name);
+				if (names.contains(name)) {
+					throw new IllegalArgumentException("Duplicate camera name");
 				}
 				var config = camera.config().get();
 				for (var type : config.model().classMapping().values()) {
@@ -103,7 +105,7 @@ public final class ObjectDetectionConstants {
 				Logger.recordOutput("ObjectDetection/Cameras/" + name + "/Model", config.model().modelName());
 			} catch (RuntimeException exception) {
 				String error = "Disabled detector " + name + " because " + exception;
-				Logger.recordOutput("ObjectDetection/ConfigurationError/" + cameras.indexOf(camera), error);
+				Logger.recordOutput("ObjectDetection/ConfigurationError/" + i, error);
 				new Alert(Alert.AlertType.WARNING, error).report();
 			}
 		}

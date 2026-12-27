@@ -15,6 +15,7 @@ import frc.robot.vision.objectdetection.interfaces.ObjectDetectionIO.InputStatus
 import frc.robot.vision.objectdetection.observations.BoundingBox;
 import frc.robot.vision.objectdetection.observations.RawObjectDetection;
 import frc.utils.Conversions;
+import frc.utils.math.ToleranceMath;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -40,16 +41,6 @@ final class LimelightDetectorJsonDecoder {
 		Double tl,
 		Integer v,
 		@JsonProperty("Detector") List<JsonNode> targets
-	) {}
-
-	private record JsonDetection(
-		Integer classID,
-		@JsonProperty("class") JsonNode label,
-		Double tx_nocross,
-		Double ty_nocross,
-		Double ta,
-		JsonNode conf,
-		JsonNode pts
 	) {}
 
 	record DecodeResult(
@@ -96,8 +87,8 @@ final class LimelightDetectorJsonDecoder {
 			var malformed = new ArrayList<Integer>();
 			for (int i = 0; i < data.targets.size(); i++) {
 				try {
-					detections.add(normalize(MAPPER.treeToValue(data.targets.get(i), JsonDetection.class), profile));
-				} catch (JsonProcessingException | IllegalArgumentException exception) {
+					detections.add(normalize(data.targets.get(i), profile));
+				} catch (IllegalArgumentException exception) {
 					malformed.add(i);
 				}
 			}
@@ -109,28 +100,41 @@ final class LimelightDetectorJsonDecoder {
 		}
 	}
 
-	private static RawObjectDetection normalize(JsonDetection target, Profile profile) {
-		require(target != null && target.classID != null && target.classID >= 0);
-		require(target.tx_nocross != null && Math.abs(target.tx_nocross) < 90 && target.ty_nocross != null && Math.abs(target.ty_nocross) < 90);
+	private static RawObjectDetection normalize(JsonNode target, Profile profile) {
+		require(target != null && target.isObject());
+		var id = target.path("classID");
+		require(id.isIntegralNumber() && id.canConvertToInt() && id.intValue() >= 0);
+		var label = target.get("class");
+		require(label == null || label.isTextual() && !label.textValue().isBlank());
+
+		double yaw = number(target, "tx_nocross");
+		double pitch = number(target, "ty_nocross");
+		require(Math.abs(yaw) < 90 && Math.abs(pitch) < 90);
 		var convention = profile.convention();
-		require(target.ta != null && target.ta >= 0);
-		double area = convention.area() == AreaUnit.FRACTION ? target.ta * 100 : target.ta;
-		require(area <= 100);
-		require(target.label == null || target.label.isTextual() && !target.label.textValue().isBlank());
+		double area = number(target, "ta") * (convention.area() == AreaUnit.FRACTION ? 100 : 1);
+		require(ToleranceMath.isInRange(area, 0, 100));
+
 		OptionalDouble confidence = OptionalDouble.empty();
-		if (target.conf != null) {
-			require(target.conf.isNumber() && target.conf.doubleValue() >= 0 && target.conf.doubleValue() <= 1);
-			confidence = OptionalDouble.of(target.conf.doubleValue());
+		if (target.has("conf")) {
+			double score = number(target, "conf");
+			require(ToleranceMath.isInRange(score, 0, 1));
+			confidence = OptionalDouble.of(score);
 		}
 		return new RawObjectDetection(
-			target.classID,
+			id.intValue(),
 			confidence,
-			toRobotRadians(-target.tx_nocross),
-			toRobotRadians(convention.verticalAngle() == VerticalAngle.POSITIVE_DOWN ? -target.ty_nocross : target.ty_nocross),
+			toRobotRadians(-yaw),
+			toRobotRadians(convention.verticalAngle() == VerticalAngle.POSITIVE_DOWN ? -pitch : pitch),
 			area,
-			boundingBox(target.pts, profile),
-			Optional.ofNullable(target.label).map(JsonNode::textValue)
+			boundingBox(target.get("pts"), profile),
+			Optional.ofNullable(label).map(JsonNode::textValue)
 		);
+	}
+
+	private static double number(JsonNode target, String field) {
+		var value = target.path(field);
+		require(value.isNumber());
+		return value.doubleValue();
 	}
 
 	private static double toRobotRadians(double degrees) {
@@ -159,14 +163,14 @@ final class LimelightDetectorJsonDecoder {
 				x += profile.imageWidthPixels() / 2.0;
 				y = profile.imageHeightPixels() / 2.0 + (origin == CornerOrigin.CENTER_RIGHT_UP ? -y : y);
 			}
-			require(x >= 0 && x <= profile.imageWidthPixels() && y >= 0 && y <= profile.imageHeightPixels());
+			require(ToleranceMath.isInRange(x, 0, profile.imageWidthPixels()) && ToleranceMath.isInRange(y, 0, profile.imageHeightPixels()));
 			left = Math.min(left, x);
 			right = Math.max(right, x);
 			top = Math.min(top, y);
 			bottom = Math.max(bottom, y);
 		}
 		require(right > left && bottom > top);
-		return Optional.of(new BoundingBox((left + right) / 2, (top + bottom) / 2, right - left, bottom - top));
+		return Optional.of(BoundingBox.fromEdges(left, top, right, bottom));
 	}
 
 	private static void require(boolean valid) {

@@ -43,9 +43,7 @@ public class ObjectDetectionProcessor {
 	}
 
 	public Result processFrame(ObjectDetectionFrame frame) {
-		var observations = new ArrayList<DetectedObjectObservation>();
-		var bearings = new ArrayList<ObjectBearing>();
-		var clusters = new ArrayList<ObjectBearing>();
+		var bearings = new ArrayList<ObjectBearing>(frame.detections().size());
 		var rejections = new EnumMap<DetectionRejectionReason, Integer>(DetectionRejectionReason.class);
 		var malformed = frame.malformedIndices();
 		if (!malformed.isEmpty()) {
@@ -64,25 +62,25 @@ public class ObjectDetectionProcessor {
 			}
 			var key = new DetectionKey(frame.source(), frame.session(), frame.frameID(), i + skipped);
 			var type = config.model().classMapping().get(raw.classID());
-			var bearing = new ObjectBearing(key, type, frame.captureTimeSeconds(), raw);
-			if (config.mode() == Mode.CLUSTER) {
-				clusters.add(bearing);
-			} else {
-				bearings.add(bearing);
-			}
+			bearings.add(new ObjectBearing(key, type, frame.captureTimeSeconds(), raw));
 		}
 
-		if (!bearings.isEmpty()) {
-			Optional<Pose3d> camera = config.mountAt().apply(frame.captureTimeSeconds());
-			if (camera.isEmpty()) {
-				rejections.put(DetectionRejectionReason.MISSING_MOUNT, bearings.size());
-			} else {
-				for (ObjectBearing bearing : bearings) {
-					project(camera.get(), bearing, observations).ifPresent(reason -> rejections.merge(reason, 1, Integer::sum));
-				}
-			}
+		if (config.mode() == Mode.CLUSTER) {
+			return new Result(List.of(), List.of(), bearings, rejections);
 		}
-		return new Result(observations, bearings, clusters, rejections);
+		if (bearings.isEmpty()) {
+			return new Result(List.of(), List.of(), List.of(), rejections);
+		}
+		var camera = config.mountAt().apply(frame.captureTimeSeconds());
+		if (camera.isEmpty()) {
+			rejections.put(DetectionRejectionReason.MISSING_MOUNT, bearings.size());
+			return new Result(List.of(), bearings, List.of(), rejections);
+		}
+		var observations = new ArrayList<DetectedObjectObservation>(bearings.size());
+		for (ObjectBearing bearing : bearings) {
+			project(camera.get(), bearing, observations).ifPresent(reason -> rejections.merge(reason, 1, Integer::sum));
+		}
+		return new Result(observations, bearings, List.of(), rejections);
 	}
 
 	private Optional<DetectionRejectionReason> project(Pose3d camera, ObjectBearing bearing, List<DetectedObjectObservation> observations) {

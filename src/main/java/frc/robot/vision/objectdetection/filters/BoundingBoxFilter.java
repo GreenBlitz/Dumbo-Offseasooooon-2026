@@ -4,6 +4,8 @@ import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Translation3d;
 import frc.robot.vision.objectdetection.observations.BoundingBox;
 import frc.robot.vision.objectdetection.observations.ObjectBearing;
+import frc.utils.math.FieldMath;
+import frc.utils.math.ToleranceMath;
 
 import java.util.Objects;
 import java.util.Optional;
@@ -51,7 +53,7 @@ public record BoundingBoxFilter(int imageWidth, int imageHeight, Optional<Aspect
 		}
 		if (aspectRatio.isPresent()) {
 			double ratio = box.get().widthPixels() / box.get().heightPixels();
-			if (ratio < aspectRatio.get().minimum() || ratio > aspectRatio.get().maximum()) {
+			if (!ToleranceMath.isInRange(ratio, aspectRatio.get().minimum(), aspectRatio.get().maximum())) {
 				return Optional.of(ASPECT_RATIO);
 			}
 		}
@@ -63,10 +65,10 @@ public record BoundingBoxFilter(int imageWidth, int imageHeight, Optional<Aspect
 			return Optional.empty();
 		}
 		var width = widthCheck.get();
-		double depth = position.minus(camera.getTranslation()).rotateBy(camera.getRotation().unaryMinus()).getX();
+		double depth = FieldMath.getRelativeTranslation(camera, position).getX();
 		double measured = bearing.detection().boundingBox().orElseThrow().widthPixels() * depth / width.focalLengthXPixels();
 		double expected = bearing.type().widthMeters().orElseThrow();
-		if (depth <= 0 || !Double.isFinite(measured) || Math.abs(measured - expected) > width.toleranceMeters()) {
+		if (depth <= 0 || !ToleranceMath.isNear(expected, measured, width.toleranceMeters())) {
 			return Optional.of(INCONSISTENT_WIDTH);
 		}
 		return Optional.empty();

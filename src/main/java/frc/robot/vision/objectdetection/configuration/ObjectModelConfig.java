@@ -1,6 +1,7 @@
 package frc.robot.vision.objectdetection.configuration;
 
 import frc.robot.vision.DetectedObjectType;
+import frc.utils.math.ToleranceMath;
 
 import java.util.Map;
 import java.util.Optional;
@@ -34,9 +35,7 @@ public record ObjectModelConfig(
 				|| modelName.isBlank()
 				|| classMapping.isEmpty()
 				|| classMapping.keySet().stream().anyMatch(id -> id < 0)
-				|| !Double.isFinite(minimumConfidence)
-				|| minimumConfidence < 0
-				|| minimumConfidence > 1
+				|| !ToleranceMath.isInRange(minimumConfidence, 0, 1)
 		) {
 			throw new IllegalArgumentException("Invalid model, label map or confidence limit for " + modelName);
 		}

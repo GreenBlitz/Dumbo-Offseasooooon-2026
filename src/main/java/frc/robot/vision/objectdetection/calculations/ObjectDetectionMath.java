@@ -12,7 +12,7 @@ final class ObjectDetectionMath {
 
 	/** Independent image angles give a ray with unit forward component before applying the full camera rotation. */
 	static Optional<Translation3d> robotRay(Pose3d camera, RawObjectDetection detection) {
-		if (Math.abs(detection.yawRadians()) >= Math.PI / 2 || Math.abs(detection.pitchRadians()) >= Math.PI / 2) {
+		if (!detection.hasValidAngles()) {
 			return Optional.empty();
 		}
 		var ray = new Translation3d(1, Math.tan(detection.yawRadians()), Math.tan(detection.pitchRadians())).rotateBy(camera.getRotation());

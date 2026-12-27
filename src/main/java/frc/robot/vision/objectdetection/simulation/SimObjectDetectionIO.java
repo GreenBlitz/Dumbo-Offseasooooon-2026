@@ -7,6 +7,8 @@ import frc.robot.vision.objectdetection.interfaces.ObjectDetectionIO;
 import frc.robot.vision.objectdetection.observations.BoundingBox;
 import frc.robot.vision.objectdetection.observations.ObjectDetectionFrame.TimestampOrigin;
 import frc.robot.vision.objectdetection.observations.RawObjectDetection;
+import frc.utils.math.FieldMath;
+import frc.utils.math.ToleranceMath;
 import frc.utils.time.TimeUtil;
 
 import java.util.ArrayList;
@@ -46,16 +48,12 @@ public class SimObjectDetectionIO implements ObjectDetectionIO {
 					|| latencySeconds < 0
 					|| !Double.isFinite(angleNoiseRadians)
 					|| angleNoiseRadians < 0
-					|| !probability(frameDropProbability)
-					|| !probability(missProbability)
-					|| !probability(falsePositiveProbability)
+					|| !ToleranceMath.isInRange(frameDropProbability, 0, 1)
+					|| !ToleranceMath.isInRange(missProbability, 0, 1)
+					|| !ToleranceMath.isInRange(falsePositiveProbability, 0, 1)
 			) {
 				throw new IllegalArgumentException("Invalid simulation optics, timing or noise");
 			}
-		}
-
-		private static boolean probability(double value) {
-			return value >= 0 && value <= 1;
 		}
 
 	}
@@ -140,14 +138,14 @@ public class SimObjectDetectionIO implements ObjectDetectionIO {
 	}
 
 	private Optional<RawObjectDetection> observe(Pose3d camera, Target target) {
-		var ray = target.center().minus(camera.getTranslation()).rotateBy(camera.getRotation().unaryMinus());
+		var ray = FieldMath.getRelativeTranslation(camera, target.center());
 		if (ray.getX() <= 0) {
 			return Optional.empty();
 		}
 		double scale = settings.focalLengthPixels() / ray.getX();
 		double x = settings.widthPixels() / 2.0 - ray.getY() * scale;
 		double y = settings.heightPixels() / 2.0 - ray.getZ() * scale;
-		if (x < 0 || x > settings.widthPixels() || y < 0 || y > settings.heightPixels()) {
+		if (!ToleranceMath.isInRange(x, 0, settings.widthPixels()) || !ToleranceMath.isInRange(y, 0, settings.heightPixels())) {
 			return Optional.empty();
 		}
 		return Optional
@@ -159,7 +157,7 @@ public class SimObjectDetectionIO implements ObjectDetectionIO {
 		double right = Math.min(settings.widthPixels(), x + width / 2);
 		double top = Math.max(0, y - height / 2);
 		double bottom = Math.min(settings.heightPixels(), y + height / 2);
-		var box = new BoundingBox((left + right) / 2, (top + bottom) / 2, right - left, bottom - top);
+		var box = BoundingBox.fromEdges(left, top, right, bottom);
 		double area = 100 * box.widthPixels() * box.heightPixels() / settings.widthPixels() / settings.heightPixels();
 		return new RawObjectDetection(
 			id,

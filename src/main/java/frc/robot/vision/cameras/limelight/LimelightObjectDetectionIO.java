@@ -1,17 +1,21 @@
 package frc.robot.vision.cameras.limelight;
 
+import edu.wpi.first.networktables.NetworkTable;
 import edu.wpi.first.networktables.NetworkTableInstance;
 import edu.wpi.first.networktables.PubSubOption;
 import edu.wpi.first.networktables.TimestampedString;
 import edu.wpi.first.wpilibj.Timer;
 import frc.robot.vision.cameras.limelight.LimelightDetectorJsonDecoder.DecodeResult;
+import frc.robot.vision.objectdetection.configuration.ObjectDetectionConfig.Limits;
 import frc.robot.vision.objectdetection.interfaces.ObjectDetectionIO;
 import frc.robot.vision.objectdetection.observations.ObjectDetectionFrame.TimestampOrigin;
 import frc.utils.Conversions;
+import frc.utils.limelight.LimelightHelpers;
 import frc.utils.time.TimeUtil;
 
 import java.util.Objects;
 import java.util.function.DoubleSupplier;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /** Read-only connection to a dedicated Limelight. Hailo inference and pipeline selection stay on the camera. */
@@ -65,6 +69,11 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 				timeoutSeconds,
 				new ImageConvention(CornerOrigin.TOP_LEFT, VerticalAngle.POSITIVE_DOWN, AreaUnit.FRACTION)
 			);
+		}
+
+		/** Use the template's neural pipeline and share the payload limit with the processor. */
+		public Limits limits(double maximumAgeSeconds) {
+			return new Limits(LimelightPipeline.NEURAL_DETECTION.getPipelineIndex(), maximumAgeSeconds, maxDetections);
 		}
 
 		public Profile {
@@ -127,14 +136,18 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 	private boolean disconnected;
 
 	public LimelightObjectDetectionIO(String name, Profile profile) {
-		this(NetworkTableInstance.getDefault(), name, profile, Timer::getFPGATimestamp);
+		this(LimelightHelpers::getLimelightNTTable, name, profile, Timer::getFPGATimestamp);
 	}
 
 	LimelightObjectDetectionIO(NetworkTableInstance nt, String name, Profile profile, DoubleSupplier liveClock) {
-		this.name = validateName(name);
+		this(nt::getTable, name, profile, liveClock);
+	}
+
+	private LimelightObjectDetectionIO(Function<String, NetworkTable> table, String name, Profile profile, DoubleSupplier liveClock) {
+		this.name = ObjectDetectionIO.validateName(name);
 		this.profile = Objects.requireNonNull(profile);
 		this.liveClock = liveClock;
-		var subscriber = nt.getTable(name).getStringTopic("json").subscribe("", PubSubOption.periodic(TimeUtil.DEFAULT_CYCLE_TIME_SECONDS));
+		var subscriber = table.apply(name).getStringTopic("json").subscribe("", PubSubOption.periodic(TimeUtil.DEFAULT_CYCLE_TIME_SECONDS));
 		read = () -> {
 			TimestampedString sample = subscriber.getAtomic();
 			return new TransportSample(sample.value, sample.timestamp, subscriber.exists());
@@ -143,18 +156,11 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 	}
 
 	LimelightObjectDetectionIO(String name, Profile profile, DoubleSupplier liveClock, Supplier<TransportSample> read, Runnable close) {
-		this.name = validateName(name);
+		this.name = ObjectDetectionIO.validateName(name);
 		this.profile = Objects.requireNonNull(profile);
 		this.liveClock = liveClock;
 		this.read = read;
 		this.close = close;
-	}
-
-	private static String validateName(String name) {
-		if (name == null || name.isBlank() || name.contains("/")) {
-			throw new IllegalArgumentException("Invalid Limelight name " + name);
-		}
-		return name;
 	}
 
 	@Override
