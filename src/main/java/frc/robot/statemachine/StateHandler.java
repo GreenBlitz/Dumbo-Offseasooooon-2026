@@ -1,7 +1,9 @@
 package frc.robot.statemachine;
 
+import edu.wpi.first.wpilibj2.command.Command;
 import edu.wpi.first.wpilibj2.command.InstantCommand;
 import edu.wpi.first.wpilibj2.command.RunCommand;
+import frc.utils.utilcommands.InitExecuteCommand;
 import org.littletonrobotics.junction.Logger;
 
 import java.util.function.Supplier;
@@ -30,15 +32,15 @@ public abstract class StateHandler<T extends Enum<T>> {
 		wantedState = state;
 	}
 
-	public InstantCommand setStateInstantCommand(T state) {
+	public Command setStateInstantCommand(T state) {
 		return new InstantCommand(() -> setState(state));
 	}
 
-	public RunCommand setStateContinuousCommand(T state) {
-		return new RunCommand(() -> setState(state));
+	public Command setStateContinuousCommand(T state) {
+		return new InitExecuteCommand(() -> setState(state), () -> {});
 	}
 
-	public RunCommand setStateBySupplier(Supplier<T> stateSupplier) {
+	public Command setStateBySupplier(Supplier<T> stateSupplier) {
 		return new RunCommand(() -> setState(stateSupplier.get()));
 	}
 

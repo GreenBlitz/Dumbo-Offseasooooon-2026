@@ -5,7 +5,7 @@ import frc.robot.statemachine.intakestatehandler.pivotstatehandler.PivotState;
 
 public enum IntakeState {
 
-	SAY_IN_PLACE(PivotState.SAY_IN_PLACE, IntakeRollersState.IDLE),
+	STAY_IN_PLACE(PivotState.SAY_IN_PLACE, IntakeRollersState.IDLE),
 	IDLE(PivotState.CLOSED, IntakeRollersState.IDLE),
 	CLOSED(PivotState.CLOSED, IntakeRollersState.IDLE),
 	INTAKE(PivotState.INTAKE, IntakeRollersState.INTAKE),
