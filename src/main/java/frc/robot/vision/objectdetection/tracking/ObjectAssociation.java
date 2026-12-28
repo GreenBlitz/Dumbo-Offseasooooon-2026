@@ -1,18 +1,26 @@
 package frc.robot.vision.objectdetection.tracking;
 
+import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.geometry.Translation2d;
 import frc.robot.vision.DetectedObjectObservation;
 import frc.robot.vision.objectdetection.ObjectDetectionFrame.DetectionKey;
+import frc.utils.math.FieldMath;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
-import java.util.function.ToDoubleBiFunction;
 
 final class ObjectAssociation {
 
-	record Measurement(DetectedObjectObservation observation, Translation2d position) {
+	record Measurement(DetectedObjectObservation observation, Pose2d capturePose, Translation2d position) {
+
+		Measurement(DetectedObjectObservation observation, Pose2d capturePose) {
+			this(
+				observation,
+				capturePose,
+				FieldMath.getTranslationRelativeToZero(capturePose, observation.robotRelativeObjectTranslation().toTranslation2d())
+			);
+		}
 
 		double time() {
 			return observation.timestampSeconds();
@@ -24,9 +32,13 @@ final class ObjectAssociation {
 
 	}
 
+	static final Comparator<DetectionKey> EXPOSURE_ORDER = Comparator.comparingLong(DetectionKey::session)
+		.thenComparingLong(DetectionKey::frameID);
+
 	static final Comparator<DetectedObjectObservation> OBSERVATION_ORDER = Comparator
 		.comparingDouble(DetectedObjectObservation::timestampSeconds)
 		.thenComparing(o -> o.key().source())
+		.thenComparing(DetectedObjectObservation::key, EXPOSURE_ORDER.reversed())
 		.thenComparingInt(o -> o.key().detectionIndex());
 
 	private static final Comparator<Measurement> PREFERENCE = Comparator
@@ -36,15 +48,13 @@ final class ObjectAssociation {
 
 	record Group(Measurement best, List<DetectionKey> evidence) {}
 
-	private record Pair(int left, int right, double distance) {}
-
 	private ObjectAssociation() {}
 
 	/** Consume one camera at a time. Two detections in one image can never merge with each other. */
 	static List<Group> group(Iterable<List<Measurement>> frames, double distanceMeters) {
 		var groups = new ArrayList<Group>();
 		for (var measurements : frames) {
-			int[] matches = match(groups, measurements, (group, measurement) -> {
+			int[] matches = MinimumCostAssignment.match(groups, measurements, (group, measurement) -> {
 				if (!group.best.observation.type().equals(measurement.observation.type())) {
 					return Double.POSITIVE_INFINITY;
 				}
@@ -66,30 +76,6 @@ final class ObjectAssociation {
 			}
 		}
 		return groups;
-	}
-
-	/** Greedy nearest-neighbor matching. Caller supplies stable order and returns infinity for an ineligible pair. */
-	static <L, R> int[] match(List<L> left, List<R> right, ToDoubleBiFunction<L, R> distance) {
-		var pairs = new ArrayList<Pair>();
-		for (int i = 0; i < left.size(); i++) {
-			for (int j = 0; j < right.size(); j++) {
-				double value = distance.applyAsDouble(left.get(i), right.get(j));
-				if (Double.isFinite(value)) {
-					pairs.add(new Pair(i, j, value));
-				}
-			}
-		}
-		pairs.sort(Comparator.comparingDouble(Pair::distance).thenComparingInt(Pair::left).thenComparingInt(Pair::right));
-		boolean[] taken = new boolean[left.size()];
-		int[] matches = new int[right.size()];
-		Arrays.fill(matches, -1);
-		for (Pair pair : pairs) {
-			if (!taken[pair.left] && matches[pair.right] < 0) {
-				matches[pair.right] = pair.left;
-				taken[pair.left] = true;
-			}
-		}
-		return matches;
 	}
 
 }

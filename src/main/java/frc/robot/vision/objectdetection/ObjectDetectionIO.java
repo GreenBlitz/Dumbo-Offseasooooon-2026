@@ -1,6 +1,7 @@
 package frc.robot.vision.objectdetection;
 
 import frc.robot.hardware.ConnectedInput;
+import frc.robot.vision.objectdetection.ObjectDetectionConfig.Limits;
 import frc.robot.vision.objectdetection.ObjectDetectionFrame.TimestampOrigin;
 import frc.utils.math.ToleranceMath;
 import org.littletonrobotics.junction.AutoLog;
@@ -22,6 +23,9 @@ public interface ObjectDetectionIO {
 		}
 		return name;
 	}
+
+	/** Set once on registration so a stateful adapter can ignore rejected frames before advancing its own counters. */
+	default void setLimits(Limits limits) {}
 
 	/** Each poll starts with fresh inputs. Report connection and session even when there is no new frame. */
 	default void updateInputs(ObjectDetectionInputs inputs, double loopSeconds) {}

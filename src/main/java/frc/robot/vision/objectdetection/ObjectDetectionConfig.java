@@ -1,7 +1,6 @@
 package frc.robot.vision.objectdetection;
 
 import edu.wpi.first.math.geometry.Pose3d;
-import frc.robot.vision.objectdetection.ObjectDetectionMath.ApparentSize;
 import frc.robot.vision.objectdetection.ObjectDetectionMath.PositionCalculator;
 
 import java.util.Objects;
@@ -25,6 +24,10 @@ public record ObjectDetectionConfig(
 
 	public record Limits(int expectedPipelineIndex, double maximumAgeSeconds, int maximumDetections) {
 
+		public boolean isExpired(double captureTimeSeconds, double nowSeconds) {
+			return nowSeconds >= captureTimeSeconds + maximumAgeSeconds;
+		}
+
 		public Limits {
 			if (expectedPipelineIndex < 0 || !Double.isFinite(maximumAgeSeconds) || maximumAgeSeconds <= 0 || maximumDetections <= 0) {
 				throw new IllegalArgumentException("Invalid object detection pipeline, maximum age or count");
@@ -34,7 +37,7 @@ public record ObjectDetectionConfig(
 	}
 
 	public ObjectDetectionConfig(Limits limits, ObjectModelConfig model, Pose3d camera, ObjectDetectionFilters filters) {
-		this(limits, model, fixedMount(camera), ObjectDetectionMath::rayPlane, filters, Optional.empty(), Mode.INDIVIDUAL);
+		this(limits, model, fixedMount(camera), ObjectDetectionMath.RAY_PLANE, filters, Optional.empty(), Mode.INDIVIDUAL);
 	}
 
 	public ObjectDetectionConfig {
@@ -48,7 +51,7 @@ public record ObjectDetectionConfig(
 		if (filters.maximumErrorMeters().isPresent() && uncertainty.isEmpty()) {
 			throw new IllegalArgumentException("An error limit requires measured uncertainty");
 		}
-		boolean depthFromWidth = calculator instanceof ApparentSize;
+		boolean depthFromWidth = calculator.usesTargetWidth();
 		filters.typeLimits().forEach((type, thresholds) -> {
 			if (!model.classMapping().containsValue(type)) {
 				throw new IllegalArgumentException("Filter type missing from model " + type.name());
@@ -63,18 +66,16 @@ public record ObjectDetectionConfig(
 		});
 		if (mode == Mode.INDIVIDUAL && depthFromWidth) {
 			if (model.classMapping().values().stream().anyMatch(type -> type.widthMeters().isEmpty())) {
-				throw new IllegalArgumentException("Apparent size requires a known width for every class");
+				throw new IllegalArgumentException("Width-based ranging requires a known width for every class");
 			}
 			if (uncertainty.isPresent() && uncertainty.get().widthPixels() == 0) {
-				throw new IllegalArgumentException("Apparent size requires measured width uncertainty");
+				throw new IllegalArgumentException("Width-based ranging requires measured width uncertainty");
 			}
 		}
 	}
 
 	public void validateResolution(int width, int height) {
-		if (calculator instanceof ApparentSize size && (size.imageWidth() != width || size.imageHeight() != height)) {
-			throw new IllegalArgumentException("Apparent-size calibration must match the detector image resolution");
-		}
+		calculator.validateResolution(width, height);
 		for (var limits : filters.typeLimits().values()) {
 			limits.box().ifPresent(box -> {
 				if (box.imageWidth() != width || box.imageHeight() != height) {

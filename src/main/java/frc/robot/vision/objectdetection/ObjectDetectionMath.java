@@ -13,6 +13,7 @@ import java.util.function.ToDoubleFunction;
 
 public final class ObjectDetectionMath {
 
+	public static final IndependentDepth RAY_PLANE = ObjectDetectionMath::rayPlane;
 	private static final double PARALLEL_TOLERANCE = 1e-6;
 
 	private ObjectDetectionMath() {}
@@ -33,10 +34,28 @@ public final class ObjectDetectionMath {
 		return new DetectedObjectObservation(objectType, position, timestampSeconds);
 	}
 
-	@FunctionalInterface
+	/** A calculator must declare whether depth depends on the box used by the physical-width filter. */
 	public interface PositionCalculator {
 
 		Optional<Translation3d> calculate(Pose3d camera, DetectedObjectType type, RawObjectDetection detection);
+
+		boolean usesTargetWidth();
+
+		void validateResolution(int width, int height);
+
+	}
+
+	/** Only use this for methods that measure depth independently of the detected width. */
+	@FunctionalInterface
+	public interface IndependentDepth extends PositionCalculator {
+
+		@Override
+		default boolean usesTargetWidth() {
+			return false;
+		}
+
+		@Override
+		default void validateResolution(int width, int height) {}
 
 	}
 
@@ -76,6 +95,18 @@ public final class ObjectDetectionMath {
 					|| minimumWidthPixels >= imageWidth
 			) {
 				throw new IllegalArgumentException("Invalid apparent-size calibration");
+			}
+		}
+
+		@Override
+		public boolean usesTargetWidth() {
+			return true;
+		}
+
+		@Override
+		public void validateResolution(int width, int height) {
+			if (imageWidth != width || imageHeight != height) {
+				throw new IllegalArgumentException("Apparent-size calibration must match the detector image resolution");
 			}
 		}
 

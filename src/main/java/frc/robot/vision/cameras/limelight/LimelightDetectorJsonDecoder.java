@@ -9,6 +9,7 @@ import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.AreaUnit;
 import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.CornerOrigin;
 import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.Profile;
 import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.VerticalAngle;
+import frc.robot.vision.objectdetection.ObjectDetectionConfig.Limits;
 import frc.robot.vision.objectdetection.ObjectDetectionIO.InputStatus;
 import frc.robot.vision.objectdetection.RawObjectDetection.BoundingBox;
 import frc.robot.vision.objectdetection.RawObjectDetection;
@@ -23,6 +24,7 @@ import java.util.OptionalDouble;
 /** Only fields belonging to this exposure. Never fill gaps from other NT topics. */
 final class LimelightDetectorJsonDecoder {
 
+	private static final long RESTART_CLOCK_TOLERANCE_MICROS = 1_000_000L;
 	private static final JsonMapper MAPPER = JsonMapper.builder()
 		.enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
 		.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
@@ -57,7 +59,6 @@ final class LimelightDetectorJsonDecoder {
 		boolean couldBeRestartAfter(DecodeResult previous) {
 			// A restarted counter can already be ahead. In that case require the full uptime to fit between publications.
 			return cameraUptimeMicros < previous.cameraUptimeMicros
-				&& captureSeconds() >= previous.captureSeconds()
 				&& (frameID <= previous.frameID
 					? bootedAfter(previous.publishMicros)
 					: cameraUptimeMicros <= publishMicros - previous.publishMicros);
@@ -65,7 +66,7 @@ final class LimelightDetectorJsonDecoder {
 
 		boolean bootedAfter(long previousMicros) {
 			// Allow timing jitter across the independent camera and robot clocks.
-			return cameraUptimeMicros - 1_000_000L <= publishMicros - previousMicros;
+			return cameraUptimeMicros - RESTART_CLOCK_TOLERANCE_MICROS <= publishMicros - previousMicros;
 		}
 
 	}
@@ -73,6 +74,10 @@ final class LimelightDetectorJsonDecoder {
 	private LimelightDetectorJsonDecoder() {}
 
 	static DecodeResult decode(String payload, Profile profile, long micros) {
+		return decode(payload, profile, micros, null);
+	}
+
+	static DecodeResult decode(String payload, Profile profile, long micros, Limits limits) {
 		if (payload != null && payload.length() > profile.maxPayloadCharacters()) {
 			return new DecodeResult(InputStatus.OVERFLOW, micros, -1, -1);
 		}
@@ -84,7 +89,7 @@ final class LimelightDetectorJsonDecoder {
 			frame = counter(data, "fidx");
 			String type = data.path("pTYPE").textValue();
 			require(type != null && !type.isBlank());
-			if (!profile.expectedPipelineType().equals(type)) {
+			if (!profile.expectedPipelineType().equals(type) || limits != null && pipeline != limits.expectedPipelineIndex()) {
 				return new DecodeResult(InputStatus.WRONG_PIPELINE, micros, pipeline, frame);
 			}
 			long uptime = counter(data, "ts_us");
@@ -94,7 +99,7 @@ final class LimelightDetectorJsonDecoder {
 			require(processing >= 0 && capture >= 0 && Double.isFinite(latency));
 			var targets = data.path("Detector");
 			require(targets.isArray() && index(data, "v") == (targets.isEmpty() ? 0 : 1));
-			if (targets.size() > profile.maxDetections()) {
+			if (targets.size() > profile.maxDetections() || limits != null && targets.size() > limits.maximumDetections()) {
 				return new DecodeResult(InputStatus.OVERFLOW, micros, pipeline, frame);
 			}
 

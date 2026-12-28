@@ -48,7 +48,7 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 		AreaUnit area
 	) {
 
-		/** Previous top-left convention, for cameras already calibrated with these units. */
+		/** Previous top-left convention, for cameras alcurrentExposure calibrated with these units. */
 		public Profile(String pipeline, int width, int height, int maxCharacters, int maxDetections, double timeoutSeconds) {
 			this(
 				pipeline,
@@ -100,13 +100,14 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 	private final Profile profile;
 	private final DoubleSupplier liveClock;
 	private final StringSubscriber subscriber;
-	private TimestampedString handled;
-	private DecodeResult deferred;
+	private Limits limits;
+	private TimestampedString lastPublication;
+	private DecodeResult pendingExposure;
 	private long blockedThroughMicros;
 	private long session;
 	private long bootAfterMicros = -1;
-	private long lastWrongModeMicros = -1;
-	private DecodeResult previous;
+	private long lastWrongPipelineMicros = -1;
+	private DecodeResult lastDetectorFrame;
 	private DecodeResult restartCandidate;
 	private boolean disconnected;
 
@@ -132,6 +133,11 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 	}
 
 	@Override
+	public void setLimits(Limits limits) {
+		this.limits = Objects.requireNonNull(limits);
+	}
+
+	@Override
 	public void updateInputs(ObjectDetectionInputs inputs, double loopSeconds) {
 		inputs.session = session;
 		TimestampedString sample = subscriber.getAtomic();
@@ -149,45 +155,50 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 				blockedThroughMicros = Math.max(blockedThroughMicros, micros);
 			}
 			disconnected = true;
-			deferred = null;
+			pendingExposure = null;
 			restartCandidate = null;
 			return;
 		}
 		inputs.connected = true;
 		// Prefer the newest eligible exposure. Keep at most one newer exposure for the next loop.
-		DecodeResult ready = null;
-		if (deferred != null && deferred.captureSeconds() <= loopSeconds) {
-			ready = deferred;
-			deferred = null;
+		DecodeResult currentExposure = null;
+		if (pendingExposure != null && pendingExposure.captureSeconds() <= loopSeconds) {
+			currentExposure = pendingExposure;
+			pendingExposure = null;
 		}
-		if (handled == null || micros != handled.timestamp || !Objects.equals(sample.value, handled.value)) {
-			handled = sample;
-			deferred = null;
+		if (lastPublication == null || micros != lastPublication.timestamp || !Objects.equals(sample.value, lastPublication.value)) {
+			lastPublication = sample;
+			pendingExposure = null;
 			if (micros <= 0 || !Double.isFinite(now) || published > now) {
 				inputs.status = InputStatus.MALFORMED;
 				return;
 			}
-			var latest = LimelightDetectorJsonDecoder.decode(sample.value, profile, micros);
+			var latest = LimelightDetectorJsonDecoder.decode(sample.value, profile, micros, limits);
 			if (latest.status() == InputStatus.FRAME && latest.captureSeconds() > loopSeconds) {
-				deferred = latest;
+				pendingExposure = latest;
 			} else {
-				ready = latest;
+				currentExposure = latest;
 			}
 		}
-		if (ready != null) {
-			accept(inputs, ready);
+		if (currentExposure != null) {
+			accept(inputs, currentExposure, loopSeconds);
 		}
 	}
 
-	private void accept(ObjectDetectionInputs inputs, DecodeResult decoded) {
+	private void accept(ObjectDetectionInputs inputs, DecodeResult decoded, double loopSeconds) {
 		long micros = decoded.publishMicros();
 		double capture = decoded.captureSeconds();
 		inputs.pipelineIndex = decoded.pipelineIndex();
 		inputs.frameID = decoded.frameID();
 		inputs.publishMicros = micros;
 		inputs.status = decoded.status();
-		if (decoded.status() == InputStatus.WRONG_PIPELINE) {
-			lastWrongModeMicros = Math.max(lastWrongModeMicros, micros);
+		if (
+			decoded.status() == InputStatus.WRONG_PIPELINE
+				&& micros > lastWrongPipelineMicros
+				&& (lastDetectorFrame == null || micros > lastDetectorFrame.publishMicros())
+		) {
+			lastWrongPipelineMicros = micros;
+			restartCandidate = null;
 		}
 		if (decoded.status() != InputStatus.FRAME) {
 			return;
@@ -196,7 +207,8 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 			inputs.status = InputStatus.MALFORMED;
 			return;
 		}
-		if (!updateSession(decoded)) {
+		// The manager reports stale frames, but they cannot establish a new detector session.
+		if (!updateSession(decoded, loopSeconds)) {
 			inputs.status = InputStatus.OUT_OF_ORDER;
 			return;
 		}
@@ -207,33 +219,53 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 		inputs.setDetections(decoded.detections(), decoded.malformedIndices());
 	}
 
-	private boolean updateSession(DecodeResult next) {
-		if (next.publishMicros() <= lastWrongModeMicros || bootAfterMicros >= 0 && !next.bootedAfter(bootAfterMicros)) {
+	private boolean updateSession(DecodeResult next, double loopSeconds) {
+		if (next.publishMicros() <= lastWrongPipelineMicros || bootAfterMicros >= 0 && !next.bootedAfter(bootAfterMicros)) {
 			return false;
 		}
-		if (previous != null && next.publishMicros() <= previous.publishMicros()) {
-			return next.publishMicros() == previous.publishMicros() && next.frameID() == previous.frameID();
+		if (lastDetectorFrame != null && next.publishMicros() <= lastDetectorFrame.publishMicros()) {
+			return next.publishMicros() == lastDetectorFrame.publishMicros() && next.frameID() == lastDetectorFrame.frameID();
 		}
-		// Pipeline switches can restart the counter without rebooting the camera.
-		if (previous != null && (previous.publishMicros() < lastWrongModeMicros || previous.pipelineIndex() != next.pipelineIndex())) {
-			session++;
-		} else if (previous != null && !next.follows(previous)) {
-			// A republished old exposure may have a larger frame ID than the new pipeline.
-			if (!next.couldBeRestartAfter(previous)) {
-				return next.frameID() == previous.frameID();
-			}
-			// Require two advancing frames to confirm a restart on a live connection.
-			if (!disconnected && (restartCandidate == null || !next.follows(restartCandidate))) {
-				restartCandidate = next;
+		if (lastDetectorFrame != null && next.captureSeconds() < lastDetectorFrame.captureSeconds()) {
+			return false;
+		}
+		if (limits != null && limits.isExpired(next.captureSeconds(), loopSeconds)) {
+			return true;
+		}
+		if (lastDetectorFrame != null && next.couldBeRestartAfter(lastDetectorFrame)) {
+			if (!confirmRestart(next)) {
 				return false;
 			}
-			bootAfterMicros = previous.publishMicros();
+			bootAfterMicros = lastDetectorFrame.publishMicros();
 			session++;
+		} else if (returnedToDetector(next)) {
+			// A pipeline switch can reset frame IDs. Republishing an old exposure cannot advance camera uptime.
+			if (next.cameraUptimeMicros() <= lastDetectorFrame.cameraUptimeMicros()) {
+				return false;
+			}
+			session++;
+		} else if (lastDetectorFrame != null && !next.follows(lastDetectorFrame)) {
+			// Let the manager report duplicates without refreshing the age of the original exposure.
+			return next.frameID() == lastDetectorFrame.frameID();
 		}
-		previous = next;
+		lastDetectorFrame = next;
 		restartCandidate = null;
 		disconnected = false;
 		return true;
+	}
+
+	private boolean returnedToDetector(DecodeResult next) {
+		return lastDetectorFrame != null
+			&& (lastDetectorFrame.publishMicros() < lastWrongPipelineMicros || lastDetectorFrame.pipelineIndex() != next.pipelineIndex());
+	}
+
+	private boolean confirmRestart(DecodeResult next) {
+		// A live connection needs two advancing frames to distinguish a reboot from a delayed packet.
+		if (disconnected || restartCandidate != null && next.follows(restartCandidate)) {
+			return true;
+		}
+		restartCandidate = next;
+		return false;
 	}
 
 	@Override

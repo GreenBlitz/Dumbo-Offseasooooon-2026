@@ -45,7 +45,7 @@ public class ObjectDetectionManager implements ObjectDetector {
 	private Map<String, DetectedObjectType> types = Map.of();
 	private final DoubleSupplier clock;
 	private final Optional<ObjectTracker> tracker;
-	private final List<DetectedObjectObservation> fresh = new ArrayList<>();
+	private final List<DetectedObjectObservation> newObservations = new ArrayList<>();
 	private List<DetectedObjectObservation> observations = List.of();
 
 	public ObjectDetectionManager() {
@@ -62,10 +62,11 @@ public class ObjectDetectionManager implements ObjectDetector {
 		checkName(name);
 		var model = config.model();
 		var definitions = ObjectModelConfig.mergeTypes(types, model.classMapping().values());
-		var camera = new CameraState(open.get(), config.limits(), frame -> frame.process(config));
-		if (!name.equals(camera.name)) {
+		var io = open.get();
+		if (!name.equals(io.getName())) {
 			throw new IllegalArgumentException("IO name does not match camera name");
 		}
+		var camera = new CameraState(io, config.limits(), frame -> frame.process(config));
 		cameras.put(name, camera);
 		types = definitions;
 		Logger.recordOutput(camera.logPath + "/Model", model.modelName());
@@ -76,8 +77,8 @@ public class ObjectDetectionManager implements ObjectDetector {
 	}
 
 	public void addCamera(ObjectDetectionIO io, Limits limits, Function<ObjectDetectionFrame, Result> processFrame) {
+		checkName(io.getName());
 		var camera = new CameraState(io, limits, processFrame);
-		checkName(camera.name);
 		cameras.put(camera.name, camera);
 	}
 
@@ -94,11 +95,11 @@ public class ObjectDetectionManager implements ObjectDetector {
 		long start = System.nanoTime();
 		double nowSeconds = clock.getAsDouble();
 		boolean changed = false;
-		fresh.clear();
+		newObservations.clear();
 		for (CameraState camera : cameras.values()) {
 			changed |= camera.update(nowSeconds);
 			if (tracker.isPresent() && camera.status == SourceStatus.NEW_FRAME) {
-				fresh.addAll(camera.result.observations());
+				newObservations.addAll(camera.result.observations());
 			}
 		}
 		if (changed) {
@@ -106,7 +107,7 @@ public class ObjectDetectionManager implements ObjectDetector {
 		}
 		tracker.ifPresent(active -> {
 			try {
-				active.update(nowSeconds, fresh);
+				active.update(nowSeconds, newObservations);
 			} catch (RuntimeException exception) {
 				active.reset();
 				Logger.recordOutput("ObjectDetection/Tracking/Error", exception.toString());
@@ -191,6 +192,7 @@ public class ObjectDetectionManager implements ObjectDetector {
 			this.io = io;
 			this.limits = Objects.requireNonNull(limits);
 			this.processFrame = Objects.requireNonNull(processFrame);
+			io.setLimits(limits);
 		}
 
 		private boolean update(double nowSeconds) {
@@ -212,7 +214,7 @@ public class ObjectDetectionManager implements ObjectDetector {
 			}
 			status = process(inputs, nowSeconds);
 			// Silence and late packets cannot extend the lifetime of an accepted measurement.
-			if (latestFrame != null && expired(latestFrame.captureTimeSeconds(), nowSeconds)) {
+			if (latestFrame != null && limits.isExpired(latestFrame.captureTimeSeconds(), nowSeconds)) {
 				status = clear(SourceStatus.STALE);
 			}
 			Logger.recordOutput(logPath + "/Status", status);
@@ -280,7 +282,7 @@ public class ObjectDetectionManager implements ObjectDetector {
 			if (inputs.captureTimeSeconds < lastCaptureTimeSeconds) {
 				return SourceStatus.OUT_OF_ORDER;
 			}
-			return expired(inputs.captureTimeSeconds, nowSeconds) ? SourceStatus.STALE : acceptFrame(inputs);
+			return limits.isExpired(inputs.captureTimeSeconds, nowSeconds) ? SourceStatus.STALE : acceptFrame(inputs);
 		}
 
 		private SourceStatus acceptFrame(ObjectDetectionInputs inputs) {
@@ -306,10 +308,6 @@ public class ObjectDetectionManager implements ObjectDetector {
 				Logger.recordOutput(logPath + "/LastProcessingError", exception.toString());
 				return clear(SourceStatus.PROCESSING_ERROR);
 			}
-		}
-
-		private boolean expired(double captureTimeSeconds, double nowSeconds) {
-			return nowSeconds >= captureTimeSeconds + limits.maximumAgeSeconds();
 		}
 
 		private SourceStatus clear(SourceStatus reason) {

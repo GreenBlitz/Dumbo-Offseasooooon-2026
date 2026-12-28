@@ -40,9 +40,17 @@ public final class ObjectDetectionConstants {
 	private ObjectDetectionConstants() {}
 
 	public static ObjectDetectionManager create(RobotType mode, Supplier<Optional<TimedValue<Pose2d>>> poseSample) {
+		return create(mode, poseSample, timestamp -> Optional.empty());
+	}
+
+	public static ObjectDetectionManager create(
+		RobotType mode,
+		Supplier<Optional<TimedValue<Pose2d>>> poseSample,
+		DoubleFunction<Optional<Pose2d>> estimatedPoseAt
+	) {
 		var manager = new ObjectDetectionManager(
 			TimeUtil::getCurrentTimeSeconds,
-			TRACKING.map(config -> ObjectTracker.fromSamples(config, poseSample))
+			TRACKING.map(config -> ObjectTracker.fromSamples(config, poseSample, estimatedPoseAt))
 		);
 		registerCameras(manager, mode, CAMERAS);
 		return manager;
