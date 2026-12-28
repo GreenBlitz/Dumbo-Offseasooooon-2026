@@ -33,6 +33,8 @@ public interface ObjectDetectionIO {
 	enum InputStatus {
 		/** Leave the previous measurement to expire on its original timestamp. */
 		NO_UPDATE,
+		/** The source is alive but the detection stream is unavailable. */
+		NO_DATA,
 		/** Supply one complete publication, including a valid empty scene. */
 		FRAME,
 		OUT_OF_ORDER,

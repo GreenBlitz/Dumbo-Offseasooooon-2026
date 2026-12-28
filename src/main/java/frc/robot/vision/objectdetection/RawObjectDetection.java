@@ -18,6 +18,14 @@ public record RawObjectDetection(
 		return Math.abs(yawRadians) < Math.PI / 2 && Math.abs(pitchRadians) < Math.PI / 2;
 	}
 
+	RawObjectDetection withOffsets(double yaw, double pitch, double width) {
+		var box = boundingBox;
+		if (width != 0) {
+			box = box.map(b -> new BoundingBox(b.centerXPixels(), b.centerYPixels(), b.widthPixels() + width, b.heightPixels()));
+		}
+		return new RawObjectDetection(classID, confidence, yawRadians + yaw, pitchRadians + pitch, areaPercentage, box, label);
+	}
+
 	/** Pixels in the source image, measured from the top left with positive X right and positive Y down. */
 	public record BoundingBox(double centerXPixels, double centerYPixels, double widthPixels, double heightPixels) {
 

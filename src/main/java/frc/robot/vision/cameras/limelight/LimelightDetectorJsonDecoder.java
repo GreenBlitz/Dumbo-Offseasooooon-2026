@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
+import edu.wpi.first.math.MathUtil;
 import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.AreaUnit;
 import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.CornerOrigin;
 import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.Profile;
@@ -26,6 +27,7 @@ final class LimelightDetectorJsonDecoder {
 
 	private static final long RESTART_CLOCK_TOLERANCE_MICROS = 1_000_000L;
 	private static final JsonMapper MAPPER = JsonMapper.builder()
+		.enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS)
 		.enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
 		.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
 		.build();
@@ -56,7 +58,11 @@ final class LimelightDetectorJsonDecoder {
 				&& captureSeconds() >= previous.captureSeconds();
 		}
 
-		boolean couldBeRestartAfter(DecodeResult previous) {
+		boolean counterResetAfter(DecodeResult previous) {
+			return frameID < previous.frameID && cameraUptimeMicros > previous.cameraUptimeMicros;
+		}
+
+		boolean couldBeClockResetAfter(DecodeResult previous) {
 			// A restarted counter can already be ahead. In that case require the full uptime to fit between publications.
 			return cameraUptimeMicros < previous.cameraUptimeMicros
 				&& (frameID <= previous.frameID
@@ -164,9 +170,10 @@ final class LimelightDetectorJsonDecoder {
 	}
 
 	private static int index(JsonNode object, String field) {
-		long value = counter(object, field);
-		require(value <= Integer.MAX_VALUE);
-		return (int) value;
+		// Some numeric fields are serialized as doubles. Never round a fractional ID to a different class.
+		var value = object.path(field);
+		require(value.canConvertToExactIntegral() && value.canConvertToInt() && value.intValue() >= 0);
+		return value.intValue();
 	}
 
 	private static double number(JsonNode target, String field) {
@@ -201,7 +208,10 @@ final class LimelightDetectorJsonDecoder {
 				x += profile.imageWidthPixels() / 2.0;
 				y = profile.imageHeightPixels() / 2.0 + (origin == CornerOrigin.CENTER_RIGHT_UP ? -y : y);
 			}
-			require(ToleranceMath.isInRange(x, 0, profile.imageWidthPixels()) && ToleranceMath.isInRange(y, 0, profile.imageHeightPixels()));
+			// Preserve the bearing of a partially visible target. Width-based ranging rejects edge contact.
+			require(Double.isFinite(x) && Double.isFinite(y));
+			x = MathUtil.clamp(x, 0, profile.imageWidthPixels());
+			y = MathUtil.clamp(y, 0, profile.imageHeightPixels());
 			left = Math.min(left, x);
 			right = Math.max(right, x);
 			top = Math.min(top, y);

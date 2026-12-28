@@ -4,7 +4,6 @@ import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Translation3d;
 import frc.robot.vision.DetectedObjectType;
 import frc.robot.vision.objectdetection.ObjectDetectionMath.PositionCalculator;
-import frc.robot.vision.objectdetection.RawObjectDetection.BoundingBox;
 
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -30,11 +29,11 @@ public record ObjectDetectionUncertainty(double yawRadians, double pitchRadians,
 	}
 
 	public OptionalDouble estimate(PositionCalculator calculator, Pose3d camera, DetectedObjectType type, RawObjectDetection raw) {
-		double yawError = contribution(yawRadians, offset -> calculator.calculate(camera, type, perturb(raw, offset, 0, 0)));
-		double pitchError = contribution(pitchRadians, offset -> calculator.calculate(camera, type, perturb(raw, 0, offset, 0)));
+		double yawError = contribution(yawRadians, offset -> calculator.calculate(camera, type, raw.withOffsets(offset, 0, 0)));
+		double pitchError = contribution(pitchRadians, offset -> calculator.calculate(camera, type, raw.withOffsets(0, offset, 0)));
 		double error = Math.hypot(yawError, pitchError);
-		if (widthPixels > 0 && raw.boundingBox().isPresent()) {
-			error = Math.hypot(error, contribution(widthPixels, offset -> calculator.calculate(camera, type, perturb(raw, 0, 0, offset))));
+		if (widthPixels > 0 && calculator.usesTargetWidth() && raw.boundingBox().isPresent()) {
+			error = Math.hypot(error, contribution(widthPixels, offset -> calculator.calculateWithWidthOffset(camera, type, raw, offset)));
 		}
 		if (mountHeightMeters > 0) {
 			error = Math.hypot(error, contribution(mountHeightMeters, offset -> {
@@ -49,22 +48,6 @@ public record ObjectDetectionUncertainty(double yawRadians, double pitchRadians,
 		var low = sample.apply(-sigma).map(Translation3d::toTranslation2d);
 		var high = sample.apply(sigma).map(Translation3d::toTranslation2d);
 		return low.isPresent() && high.isPresent() ? low.get().getDistance(high.get()) / 2 : Double.NaN;
-	}
-
-	private static RawObjectDetection perturb(RawObjectDetection raw, double yaw, double pitch, double width) {
-		var box = raw.boundingBox();
-		if (width != 0) {
-			box = box.map(b -> new BoundingBox(b.centerXPixels(), b.centerYPixels(), b.widthPixels() + width, b.heightPixels()));
-		}
-		return new RawObjectDetection(
-			raw.classID(),
-			raw.confidence(),
-			raw.yawRadians() + yaw,
-			raw.pitchRadians() + pitch,
-			raw.areaPercentage(),
-			box,
-			raw.label()
-		);
 	}
 
 }

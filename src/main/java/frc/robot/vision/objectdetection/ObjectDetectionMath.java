@@ -39,6 +39,11 @@ public final class ObjectDetectionMath {
 
 		Optional<Translation3d> calculate(Pose3d camera, DetectedObjectType type, RawObjectDetection detection);
 
+		/** Evaluate width noise on a measured box. Custom width-based calculators can override the sampling model. */
+		default Optional<Translation3d> calculateWithWidthOffset(Pose3d camera, DetectedObjectType type, RawObjectDetection raw, double offset) {
+			return calculate(camera, type, raw.withOffsets(0, 0, offset));
+		}
+
 		boolean usesTargetWidth();
 
 		void validateResolution(int width, int height);
@@ -112,14 +117,25 @@ public final class ObjectDetectionMath {
 
 		@Override
 		public Optional<Translation3d> calculate(Pose3d camera, DetectedObjectType type, RawObjectDetection detection) {
+			return calculateWithWidthOffset(camera, type, detection, 0);
+		}
+
+		@Override
+		public Optional<Translation3d> calculateWithWidthOffset(
+			Pose3d camera,
+			DetectedObjectType type,
+			RawObjectDetection detection,
+			double offset
+		) {
 			if (type.widthMeters().isEmpty() || detection.boundingBox().isEmpty()) {
 				return Optional.empty();
 			}
+			// The observed box determines visibility. Only the depth estimate varies with width noise.
 			var box = detection.boundingBox().get();
 			if (!box.isValid() || box.isClipped(imageWidth, imageHeight) || box.widthPixels() < minimumWidthPixels) {
 				return Optional.empty();
 			}
-			double depth = focalLengthXPixels * type.widthMeters().getAsDouble() / box.widthPixels();
+			double depth = focalLengthXPixels * type.widthMeters().getAsDouble() / (box.widthPixels() + offset);
 			return project(camera, detection, ray -> depth);
 		}
 

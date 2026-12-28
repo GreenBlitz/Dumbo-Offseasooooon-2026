@@ -2,7 +2,10 @@ package frc.robot.vision.objectdetection.tracking;
 
 import frc.utils.time.TimeUtil;
 
-/** Distances are horizontal. Set beta to zero to disable velocity estimation. */
+/**
+ * Distances are horizontal. Use beta = 0 for stationary pieces. A delayed pose correction can move a track's anchor but cannot undo velocity
+ * already inferred from a translation error between captures.
+ */
 public record ObjectTrackingConfig(
 	int confirmationHits,
 	double expirationSeconds,
@@ -18,7 +21,10 @@ public record ObjectTrackingConfig(
 
 	public static final double DEFAULT_MAXIMUM_POSE_GAP_SECONDS = 3 * TimeUtil.DEFAULT_CYCLE_TIME_SECONDS;
 
-	/** Hold only tracking measurements until the capture window and the allowed delivery delay have elapsed. */
+	/**
+	 * Group captures within windowSeconds. Budget delaySeconds for the slowest camera's full capture-to-robot-loop latency, including inference
+	 * and transport. Use zero for both times with one camera.
+	 */
 	public record Alignment(double windowSeconds, double delaySeconds, double distanceMeters, int capacity) {
 
 		public Alignment {

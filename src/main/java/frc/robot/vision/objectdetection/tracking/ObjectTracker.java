@@ -39,6 +39,7 @@ public class ObjectTracker {
 	private List<TrackedObject> confirmed = List.of();
 	private int nextID;
 	private long dropped;
+	private long droppedLate;
 	private double processedThroughSeconds = Double.NEGATIVE_INFINITY;
 	private double previousTimeSeconds = Double.NEGATIVE_INFINITY;
 	private Pose2d previousPose;
@@ -72,6 +73,11 @@ public class ObjectTracker {
 	}
 
 	public void update(double nowSeconds, List<DetectedObjectObservation> observations) {
+		update(nowSeconds, observations, Double.NEGATIVE_INFINITY);
+	}
+
+	/** Process a window early once every active source has delivered a capture strictly beyond its end. */
+	public void update(double nowSeconds, List<DetectedObjectObservation> observations, double earliestCameraCapture) {
 		// Query the estimator once per distinct exposure, including queued images and existing track anchors.
 		var captureTimes = new TreeSet<>(pending.keySet());
 		tracks.forEach(track -> captureTimes.add(track.lastMeasurement.time()));
@@ -98,7 +104,12 @@ public class ObjectTracker {
 		}
 		observations.stream().sorted(ObjectAssociation.OBSERVATION_ORDER).forEach(observation -> enqueue(observation, nowSeconds));
 		var alignment = config.alignment();
-		while (!pending.isEmpty() && pending.firstKey() + alignment.windowSeconds() + alignment.delaySeconds() <= nowSeconds) {
+		while (!pending.isEmpty()) {
+			double end = pending.firstKey() + alignment.windowSeconds();
+			boolean allCamerasAdvanced = end < earliestCameraCapture && end <= nowSeconds;
+			if (!allCamerasAdvanced && end + alignment.delaySeconds() > nowSeconds) {
+				break;
+			}
 			processWindow();
 		}
 		// A capture inside the delivery budget can still be in flight or queued. Only retain private matching state.
@@ -114,6 +125,7 @@ public class ObjectTracker {
 
 	private void logTracks() {
 		Logger.recordOutput("ObjectDetection/Tracking/Dropped", dropped);
+		Logger.recordOutput("ObjectDetection/Tracking/DroppedLate", droppedLate);
 		Logger.recordOutput("ObjectDetection/Tracking/IDs", confirmed.stream().mapToInt(TrackedObject::id).toArray());
 		Logger.recordOutput(
 			"ObjectDetection/Tracking/Positions",
@@ -134,12 +146,16 @@ public class ObjectTracker {
 		DetectionKey key = observation.key();
 		if (
 			!Double.isFinite(time)
-				|| time <= processedThroughSeconds
 				|| time > nowSeconds
 				|| nowSeconds >= time + config.expirationSeconds()
 				|| pendingKeys.contains(key)
 				|| capturePose(time).isEmpty()
 		) {
+			dropped++;
+			return;
+		}
+		if (time <= processedThroughSeconds) {
+			droppedLate++;
 			dropped++;
 			return;
 		}

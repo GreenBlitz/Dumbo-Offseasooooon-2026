@@ -28,6 +28,7 @@ public class ObjectDetectionManager implements ObjectDetector {
 
 	public enum SourceStatus {
 		NO_UPDATE,
+		NO_DATA,
 		NEW_FRAME,
 		EMPTY_FRAME,
 		DUPLICATE,
@@ -107,13 +108,27 @@ public class ObjectDetectionManager implements ObjectDetector {
 		}
 		tracker.ifPresent(active -> {
 			try {
-				active.update(nowSeconds, newObservations);
+				active.update(nowSeconds, newObservations, earliestCameraCapture());
 			} catch (RuntimeException exception) {
 				active.reset();
 				Logger.recordOutput("ObjectDetection/Tracking/Error", exception.toString());
 			}
 		});
 		Logger.recordOutput("ObjectDetection/UpdateMilliseconds", (System.nanoTime() - start) / 1e6);
+	}
+
+	/** An empty frame also proves that this camera has finished an earlier capture window. */
+	private double earliestCameraCapture() {
+		double earliest = Double.POSITIVE_INFINITY;
+		for (CameraState camera : cameras.values()) {
+			switch (camera.status) {
+				case DISCONNECTED, NO_DATA, IO_ERROR, WRONG_PIPELINE -> {
+					continue;
+				}
+				default -> earliest = Math.min(earliest, camera.lastCaptureTimeSeconds);
+			}
+		}
+		return earliest == Double.POSITIVE_INFINITY ? Double.NEGATIVE_INFINITY : earliest;
 	}
 
 	@Override
@@ -245,10 +260,12 @@ public class ObjectDetectionManager implements ObjectDetector {
 			if (inputs.session > session) {
 				session = inputs.session;
 				lastFrameID = -1;
+				lastCaptureTimeSeconds = Double.NEGATIVE_INFINITY;
 				clear(SourceStatus.NO_UPDATE);
 			}
 			return switch (inputs.status) {
 				case NO_UPDATE -> SourceStatus.NO_UPDATE;
+				case NO_DATA -> clear(SourceStatus.NO_DATA);
 				case OVERFLOW -> clear(SourceStatus.OVERFLOW);
 				case FRAME, WRONG_PIPELINE -> processPublication(inputs, nowSeconds);
 				default -> clear(SourceStatus.MALFORMED);
@@ -261,7 +278,7 @@ public class ObjectDetectionManager implements ObjectDetector {
 			}
 			// Pipeline changes can restart frame IDs. Publication time stays on the robot clock.
 			if (inputs.status == InputStatus.WRONG_PIPELINE || inputs.pipelineIndex != limits.expectedPipelineIndex()) {
-				if (inputs.publishMicros <= lastPublishMicros) {
+				if (inputs.publishMicros < lastPublishMicros || inputs.publishMicros == lastPublishMicros && latestFrame != null) {
 					return SourceStatus.OUT_OF_ORDER;
 				}
 				lastPublishMicros = inputs.publishMicros;
@@ -273,16 +290,21 @@ public class ObjectDetectionManager implements ObjectDetector {
 			if (inputs.frameID == lastFrameID && inputs.publishMicros >= lastPublishMicros) {
 				return SourceStatus.DUPLICATE;
 			}
-			if (inputs.frameID < lastFrameID || inputs.publishMicros <= lastPublishMicros) {
+			if (inputs.publishMicros <= lastPublishMicros) {
 				return SourceStatus.OUT_OF_ORDER;
 			}
-			if (!inputs.hasValidTime(nowSeconds)) {
+			boolean validTime = inputs.hasValidTime(nowSeconds);
+			boolean expired = validTime && limits.isExpired(inputs.captureTimeSeconds, nowSeconds);
+			if (inputs.frameID < lastFrameID && !expired) {
+				return SourceStatus.OUT_OF_ORDER;
+			}
+			if (!validTime) {
 				return clear(SourceStatus.MALFORMED);
 			}
 			if (inputs.captureTimeSeconds < lastCaptureTimeSeconds) {
 				return SourceStatus.OUT_OF_ORDER;
 			}
-			return limits.isExpired(inputs.captureTimeSeconds, nowSeconds) ? SourceStatus.STALE : acceptFrame(inputs);
+			return expired ? SourceStatus.STALE : acceptFrame(inputs);
 		}
 
 		private SourceStatus acceptFrame(ObjectDetectionInputs inputs) {
