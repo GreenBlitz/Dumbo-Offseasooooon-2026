@@ -10,6 +10,9 @@ public class MovingMT1Inputs {
 	public double[] botPose = new double[0];
 	public long publishTimestampMicros;
 
+	public double[] cameraPoseRobotSpace = new double[0];
+	public long cameraPoseTimestampMicros;
+
 	public Pose3d primaryTagPoseInCameraSpace = new Pose3d();
 
 }
