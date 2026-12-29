@@ -20,15 +20,10 @@ import java.util.Map;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonFormat.Shape;
-import com.fasterxml.jackson.annotation.JsonIncludeProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.MapperFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.json.JsonMapper;
 import java.util.concurrent.ConcurrentHashMap;
 import edu.wpi.first.net.PortForwarder;
 
@@ -313,108 +308,6 @@ public class LimelightHelpers {
 		public double ty_pixels;
 
 		public LimelightTarget_Classifier() {}
-
-	}
-
-	/** One timestamped detector publication. Read the pipeline first, since other pipelines have a different payload. */
-	public static class DetectorResults {
-
-		private static final JsonMapper MAPPER = JsonMapper.builder()
-			.disable(MapperFeature.ALLOW_COERCION_OF_SCALARS)
-			.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
-			.enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS, DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-			.enable(DeserializationFeature.FAIL_ON_NULL_FOR_PRIMITIVES)
-			.enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
-			.build();
-
-		public final int pipelineID;
-		public final String pipelineType;
-		public final long frameID;
-		public final long timestampMicros;
-		public final double pipelineLatency;
-		public final double captureLatency;
-		private final JsonNode targets;
-		private final int valid;
-
-		public DetectorResults(String json) throws JsonProcessingException {
-			var result = MAPPER.readTree(json);
-			pipelineID = index(result.path("pID"));
-			pipelineType = result.path("pTYPE").textValue();
-			frameID = counter(result.path("fidx"));
-			timestampMicros = counter(result.path("ts_us"));
-			pipelineLatency = latency(result.path("tl"));
-			captureLatency = latency(result.path("cl"));
-			targets = result.path("Detector");
-			valid = index(result.path("v"));
-		}
-
-		public int targetCount() {
-			if (!targets.isArray() || valid != (targets.isEmpty() ? 0 : 1)) {
-				throw new IllegalArgumentException("Missing or inconsistent detector results");
-			}
-			return targets.size();
-		}
-
-		/** Bind rows separately so one malformed detection cannot discard its neighbors. */
-		public DetectorTarget target(int position) throws JsonProcessingException {
-			var row = targets.path(position);
-			// Jackson accepts the string "NaN" even with scalar coercion off. Only an absent score may use our sentinel.
-			if (
-				index(row.path("classID")) < 0
-					|| row.has("class") && !row.get("class").isTextual()
-					|| row.has("conf") && !row.get("conf").isNumber()
-			) {
-				throw new IllegalArgumentException("Invalid detector target");
-			}
-			return MAPPER.treeToValue(row, DetectorTarget.class);
-		}
-
-		private static int index(JsonNode value) {
-			return value.canConvertToExactIntegral() && value.canConvertToInt() ? value.intValue() : -1;
-		}
-
-		private static double latency(JsonNode value) {
-			return value.isNumber() ? value.doubleValue() : Double.NaN;
-		}
-
-		private static long counter(JsonNode value) {
-			return value.isIntegralNumber() && value.canConvertToLong() ? value.longValue() : -1;
-		}
-
-	}
-
-	/** Missing principal-point angles must never look like a centered detection. */
-	@JsonIncludeProperties({"classID", "class", "ta", "tx_nocross", "ty_nocross", "conf", "pts"})
-	public static class DetectorTarget extends LimelightTarget_Detector {
-
-		@JsonProperty("pts")
-		private JsonNode corners;
-
-		public DetectorTarget() {
-			tx_nocrosshair = ty_nocrosshair = ta = confidence = Double.NaN;
-		}
-
-		/** Accept both four pixel pairs and the flat eight-coordinate format. */
-		public double[] cornerPixels() {
-			if (corners == null || corners.isArray() && corners.isEmpty()) {
-				return new double[0];
-			}
-			if (!corners.isArray() || corners.size() != 4 && corners.size() != 8) {
-				throw new IllegalArgumentException("Expected four corners");
-			}
-			double[] pixels = new double[8];
-			boolean paired = corners.size() == 4;
-			for (int i = 0; i < 4; i++) {
-				var pair = paired ? corners.get(i) : corners;
-				int x = paired ? 0 : 2 * i;
-				if (paired && (!pair.isArray() || pair.size() != 2) || !pair.path(x).isNumber() || !pair.path(x + 1).isNumber()) {
-					throw new IllegalArgumentException("Invalid detector coordinates");
-				}
-				pixels[2 * i] = pair.get(x).doubleValue();
-				pixels[2 * i + 1] = pair.get(x + 1).doubleValue();
-			}
-			return pixels;
-		}
 
 	}
 

@@ -63,6 +63,7 @@ public final class ObjectDetectionConstants {
 		Settings simulation,
 		DoubleFunction<List<Target>> scene
 	) {
+		profile.validate(config);
 		return new Camera(name, config, () -> profile.open(name, config), () -> new SimObjectDetectionIO(name, config, simulation, scene));
 	}
 

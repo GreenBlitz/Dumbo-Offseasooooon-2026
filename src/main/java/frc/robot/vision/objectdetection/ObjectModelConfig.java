@@ -16,6 +16,10 @@ public record ObjectModelConfig(
 	boolean requireLabel
 ) {
 
+	public ObjectModelConfig(String modelName, Map<Integer, DetectedObjectType> classMapping) {
+		this(modelName, classMapping, 0, false, Map.of(), false);
+	}
+
 	public ObjectModelConfig(
 		String modelName,
 		Map<Integer, DetectedObjectType> classMapping,
