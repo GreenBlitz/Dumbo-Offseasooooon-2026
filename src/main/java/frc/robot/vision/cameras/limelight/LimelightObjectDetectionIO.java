@@ -335,12 +335,15 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 		}
 
 		if (!snap.samePublicationAs(lastSnapshot)) {
-			// When getpipe just switched back to the detector pipeline, ignore cached pre-switch heartbeats and t2d arrays.
+			// When getpipe just switched back to the detector pipeline, ignore any frame published before the switch timestamp.
 			double[] raw = snap.rawExists() && snap.rawValue() != null ? snap.rawValue() : EMPTY_DOUBLES;
 			if (
 				lastWrongPipelineMicros >= 0
 					&& snap.pipeMicros() > lastWrongPipelineMicros
-					&& (hbMicros <= lastWrongPipelineMicros || snap.t2dMicros() <= lastWrongPipelineMicros)
+					&& (hbMicros < snap.pipeMicros()
+						|| snap.t2dMicros() < snap.pipeMicros()
+						|| hbMicros <= lastWrongPipelineMicros
+						|| snap.t2dMicros() <= lastWrongPipelineMicros)
 			) {
 				lastSnapshot = snap;
 				if (ready != null) {
@@ -366,9 +369,9 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO, AutoClosea
 				return;
 			}
 
-			// Defer at most once per heartbeat when t2d and rawdetections are mid-flush across an exposure boundary.
+			// Defer at most one consecutive poll when t2d and rawdetections are mid-flush across an exposure boundary.
 			if (
-				Double.compare(deferredTearHeartbeat, snap.hbValue()) != 0
+				Double.isNaN(deferredTearHeartbeat)
 					&& LimelightDetectorFrame.isInFlightTear(snap.t2dValue(), snap.t2dMicros(), raw, snap.rawMicros())
 			) {
 				deferredTearHeartbeat = snap.hbValue();
