@@ -67,8 +67,7 @@ public class ObjectDetectionManager implements ObjectDetector {
 		if (!name.equals(io.getName())) {
 			throw new IllegalArgumentException("IO name does not match camera name");
 		}
-		var camera = new CameraState(io, config.limits(), frame -> frame.process(config));
-		cameras.put(name, camera);
+		var camera = registerCamera(io, config.limits(), frame -> frame.process(config));
 		types = definitions;
 		Logger.recordOutput(camera.logPath + "/Model", model.modelName());
 	}
@@ -79,8 +78,14 @@ public class ObjectDetectionManager implements ObjectDetector {
 
 	public void addCamera(ObjectDetectionIO io, Limits limits, Function<ObjectDetectionFrame, Result> processFrame) {
 		checkName(io.getName());
+		registerCamera(io, limits, processFrame);
+	}
+
+	private CameraState registerCamera(ObjectDetectionIO io, Limits limits, Function<ObjectDetectionFrame, Result> processFrame) {
+		io.validateLimits(limits);
 		var camera = new CameraState(io, limits, processFrame);
 		cameras.put(camera.name, camera);
+		return camera;
 	}
 
 	private void checkName(String name) {
@@ -207,7 +212,6 @@ public class ObjectDetectionManager implements ObjectDetector {
 			this.io = io;
 			this.limits = Objects.requireNonNull(limits);
 			this.processFrame = Objects.requireNonNull(processFrame);
-			io.setLimits(limits);
 		}
 
 		private boolean update(double nowSeconds) {

@@ -79,8 +79,12 @@ public interface ObjectDetector {
 		return List.of();
 	}
 
+	private Stream<TrackedObject> tracked(DetectedObjectType type) {
+		return getTrackedObjects().stream().filter(track -> track.type().equals(type));
+	}
+
 	default List<TrackedObject> getTrackedObjects(DetectedObjectType type) {
-		return getTrackedObjects().stream().filter(track -> track.type().equals(type)).toList();
+		return tracked(type).toList();
 	}
 
 	default Optional<TrackedObject> getObjectByID(int id) {
@@ -89,10 +93,9 @@ public interface ObjectDetector {
 
 	/** Confirmed, unexpired tracks in the current robot axes. May include a temporarily occluded object. */
 	default Optional<TrackedObject> getClosestObject(DetectedObjectType type) {
-		return getTrackedObjects(type).stream()
-			.min(
-				Comparator.comparingDouble((TrackedObject track) -> track.robotRelativePosition().getNorm()).thenComparingInt(TrackedObject::id)
-			);
+		return tracked(type).min(
+			Comparator.comparingDouble((TrackedObject track) -> track.robotRelativePosition().getNorm()).thenComparingInt(TrackedObject::id)
+		);
 	}
 
 }

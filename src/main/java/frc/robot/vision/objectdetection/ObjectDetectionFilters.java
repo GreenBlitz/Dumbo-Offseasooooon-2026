@@ -69,7 +69,10 @@ public record ObjectDetectionFilters(
 	}
 
 	public Optional<DetectionRejectionReason> checkRaw(RawObjectDetection raw, ObjectModelConfig model) {
-		var type = model.classMapping().get(raw.classID());
+		return checkRaw(raw, model.classMapping().get(raw.classID()), model);
+	}
+
+	Optional<DetectionRejectionReason> checkRaw(RawObjectDetection raw, DetectedObjectType type, ObjectModelConfig model) {
 		if (type == null) {
 			return Optional.of(UNKNOWN_CLASS);
 		}

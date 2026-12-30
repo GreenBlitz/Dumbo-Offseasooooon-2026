@@ -6,7 +6,6 @@ import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.CornerOrigi
 import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.Profile;
 import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.TopicSnapshot;
 import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.VerticalAngle;
-import frc.robot.vision.objectdetection.ObjectDetectionConfig.Limits;
 import frc.robot.vision.objectdetection.ObjectDetectionIO.InputStatus;
 import frc.robot.vision.objectdetection.RawObjectDetection.BoundingBox;
 import frc.robot.vision.objectdetection.RawObjectDetection;
@@ -51,7 +50,7 @@ record LimelightDetectorFrame(
 		return value >= 0 && value == (int) value;
 	}
 
-	static LimelightDetectorFrame decode(Profile profile, Limits limits, TopicSnapshot snapshot) {
+	static LimelightDetectorFrame decode(Profile profile, int maximumDetections, TopicSnapshot snapshot) {
 		double[] t2d = snapshot.t2dValue();
 		double[] raw = snapshot.rawValue();
 		// Check the summary before fromArray defaults missing fields or casts integer values.
@@ -80,7 +79,7 @@ record LimelightDetectorFrame(
 		}
 
 		int count = raw.length / VALUES_PER_DETECTION;
-		if (count > profile.maxDetections() || limits != null && count > limits.maximumDetections()) {
+		if (count > maximumDetections) {
 			return new LimelightDetectorFrame(InputStatus.OVERFLOW, snapshot);
 		}
 

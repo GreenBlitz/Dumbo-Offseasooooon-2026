@@ -116,13 +116,13 @@ public record ObjectDetectionFrame(
 				skipped++;
 			}
 			var raw = detections.get(i);
-			var rejection = config.filters().checkRaw(raw, config.model());
+			var type = config.model().classMapping().get(raw.classID());
+			var rejection = config.filters().checkRaw(raw, type, config.model());
 			if (rejection.isPresent()) {
 				rejections.merge(rejection.get(), 1, Integer::sum);
 				continue;
 			}
 			var key = new DetectionKey(source, session, frameID, i + skipped);
-			var type = config.model().classMapping().get(raw.classID());
 			bearings.add(new ObjectBearing(key, type, captureTimeSeconds, raw));
 		}
 		return bearings;

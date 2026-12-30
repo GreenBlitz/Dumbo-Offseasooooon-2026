@@ -278,7 +278,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 			- getTargetLatencySeconds(target2dValues.targetLatencyMilliseconds(), target2dValues.captureLatencyMilliseconds());
 	}
 
-	/** Both 2D targets and detector JSON report processing and capture latency in milliseconds. */
+	/** The t2d summary reports processing and capture latency in milliseconds. */
 	static double getTargetLatencySeconds(double processingMilliseconds, double captureMilliseconds) {
 		return Conversions.milliSecondsToSeconds(processingMilliseconds + captureMilliseconds);
 	}

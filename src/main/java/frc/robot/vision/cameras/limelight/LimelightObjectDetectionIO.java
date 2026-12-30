@@ -43,50 +43,25 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO {
 		Optional<String> expectedPipelineType,
 		int imageWidthPixels,
 		int imageHeightPixels,
-		int maxDetections,
 		CornerOrigin corners,
 		VerticalAngle verticalAngle,
 		AreaUnit area
 	) {
 
-		public Profile(
-			int imageWidthPixels,
-			int imageHeightPixels,
-			int maxDetections,
-			CornerOrigin corners,
-			VerticalAngle verticalAngle,
-			AreaUnit area
-		) {
-			this(Optional.empty(), imageWidthPixels, imageHeightPixels, maxDetections, corners, verticalAngle, area);
+		public Profile(int imageWidthPixels, int imageHeightPixels, CornerOrigin corners, VerticalAngle verticalAngle, AreaUnit area) {
+			this(Optional.empty(), imageWidthPixels, imageHeightPixels, corners, verticalAngle, area);
 		}
 
 		/** Standard full-resolution Limelight 4 (1280x800) preset using top-left rawdetections corners, positive-up pitch and percent area. */
-		public static Profile limelight4(int maxDetections) {
-			return limelight4(maxDetections, CornerOrigin.TOP_LEFT, VerticalAngle.POSITIVE_UP, AreaUnit.PERCENT);
+		public static Profile limelight4() {
+			return limelight4(CornerOrigin.TOP_LEFT, VerticalAngle.POSITIVE_UP, AreaUnit.PERCENT);
 		}
 
-		public static Profile limelight4(int maxDetections, CornerOrigin corners, VerticalAngle verticalAngle, AreaUnit area) {
-			return new Profile(
-				Optional.empty(),
-				LIMELIGHT_4_WIDTH_PIXELS,
-				LIMELIGHT_4_HEIGHT_PIXELS,
-				maxDetections,
-				corners,
-				verticalAngle,
-				area
-			);
-		}
-
-		/** Use the template's neural pipeline and share the detection count limit with the processor. */
-		public Limits limits(double maximumAgeSeconds) {
-			return new Limits(LimelightPipeline.NEURAL_DETECTION.getPipelineIndex(), maximumAgeSeconds, maxDetections);
+		public static Profile limelight4(CornerOrigin corners, VerticalAngle verticalAngle, AreaUnit area) {
+			return new Profile(LIMELIGHT_4_WIDTH_PIXELS, LIMELIGHT_4_HEIGHT_PIXELS, corners, verticalAngle, area);
 		}
 
 		public void validate(ObjectDetectionConfig config) {
-			Objects.requireNonNull(config);
-			if (maxDetections != config.limits().maximumDetections()) {
-				throw new IllegalArgumentException("Limelight and processing detection limits disagree");
-			}
 			if (config.model().requireConfidence() || config.model().requireLabel()) {
 				throw new IllegalArgumentException(
 					"Limelight rawdetections does not publish per-target confidence or labels; set requireConfidence and requireLabel to false"
@@ -97,7 +72,7 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO {
 
 		public LimelightObjectDetectionIO open(String name, ObjectDetectionConfig config) {
 			validate(config);
-			return new LimelightObjectDetectionIO(name, this);
+			return new LimelightObjectDetectionIO(name, this, config.limits());
 		}
 
 		public Profile {
@@ -105,12 +80,7 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO {
 			Objects.requireNonNull(corners);
 			Objects.requireNonNull(verticalAngle);
 			Objects.requireNonNull(area);
-			if (
-				expectedPipelineType.isPresent() && expectedPipelineType.get().isBlank()
-					|| imageWidthPixels <= 0
-					|| imageHeightPixels <= 0
-					|| maxDetections <= 0
-			) {
+			if (expectedPipelineType.filter(String::isBlank).isPresent() || imageWidthPixels <= 0 || imageHeightPixels <= 0) {
 				throw new IllegalArgumentException("Invalid Limelight object detection profile");
 			}
 		}
@@ -146,10 +116,10 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO {
 
 	private final String name;
 	private final Profile profile;
+	private final Limits limits;
 	private final DoubleSupplier liveClock;
 	private final Supplier<TopicSnapshot> transport;
 
-	private Limits limits;
 	private TopicSnapshot lastSnapshot;
 	private LimelightDetectorFrame pendingExposure;
 	private long blockedThroughMicros;
@@ -159,13 +129,18 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO {
 	private long wrongPipelineMicros;
 	private boolean inconsistentTargets;
 
-	public LimelightObjectDetectionIO(String name, Profile profile) {
-		this(name, profile, Timer::getFPGATimestamp, createTransport(ObjectDetectionIO.validateName(name)));
+	public static Limits neuralLimits(double maximumAgeSeconds, int maximumDetections) {
+		return new Limits(LimelightPipeline.NEURAL_DETECTION.getPipelineIndex(), maximumAgeSeconds, maximumDetections);
 	}
 
-	LimelightObjectDetectionIO(String name, Profile profile, DoubleSupplier liveClock, Supplier<TopicSnapshot> transport) {
+	public LimelightObjectDetectionIO(String name, Profile profile, Limits limits) {
+		this(name, profile, limits, Timer::getFPGATimestamp, createTransport(ObjectDetectionIO.validateName(name)));
+	}
+
+	LimelightObjectDetectionIO(String name, Profile profile, Limits limits, DoubleSupplier liveClock, Supplier<TopicSnapshot> transport) {
 		this.name = ObjectDetectionIO.validateName(name);
 		this.profile = Objects.requireNonNull(profile);
+		this.limits = Objects.requireNonNull(limits);
 		this.liveClock = Objects.requireNonNull(liveClock);
 		this.transport = Objects.requireNonNull(transport);
 	}
@@ -204,8 +179,10 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO {
 	}
 
 	@Override
-	public void setLimits(Limits limits) {
-		this.limits = Objects.requireNonNull(limits);
+	public void validateLimits(Limits limits) {
+		if (!this.limits.equals(limits)) {
+			throw new IllegalArgumentException("Limelight and processing limits disagree for " + name);
+		}
 	}
 
 	@Override
@@ -252,7 +229,7 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO {
 			inputs.latencySeconds = frame.latencySeconds();
 			inputs.timestampOrigin = TimestampOrigin.PUBLICATION_MINUS_LATENCY;
 			inputs.setDetections(frame.detections(), frame.malformedIndices());
-			if (limits == null || !limits.isExpired(inputs.captureTimeSeconds, loopSeconds)) {
+			if (!limits.isExpired(inputs.captureTimeSeconds, loopSeconds)) {
 				lastFrameMicros = frame.publishMicros();
 			}
 		}
@@ -277,7 +254,7 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO {
 	private boolean checkPipeline(ObjectDetectionInputs inputs, TopicSnapshot snapshot, double now) {
 		int index = snapshot.pipelineIndex();
 		boolean checkType = profile.expectedPipelineType().isPresent();
-		boolean wrongIndex = limits != null && snapshot.pipeMicros() > 0 && index >= 0 && index != limits.expectedPipelineIndex();
+		boolean wrongIndex = snapshot.pipeMicros() > 0 && index >= 0 && index != limits.expectedPipelineIndex();
 		boolean missingType = checkType && (snapshot.pipeTypeMicros() <= 0 || snapshot.pipeTypeValue().isBlank());
 		boolean wrongType = checkType && !missingType && !profile.expectedPipelineType().get().equals(snapshot.pipeTypeValue());
 		if (wrongIndex || wrongType) {
@@ -328,7 +305,7 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO {
 			return null;
 		}
 
-		var frame = LimelightDetectorFrame.decode(profile, limits, snapshot);
+		var frame = LimelightDetectorFrame.decode(profile, limits.maximumDetections(), snapshot);
 		if (frame.status() == InputStatus.NO_UPDATE) {
 			if (inconsistentTargets) {
 				return new LimelightDetectorFrame(InputStatus.MALFORMED, snapshot);

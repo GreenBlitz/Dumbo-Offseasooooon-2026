@@ -24,8 +24,8 @@ public interface ObjectDetectionIO {
 		return name;
 	}
 
-	/** Set once on registration so a stateful adapter can ignore rejected frames before advancing its own counters. */
-	default void setLimits(Limits limits) {}
+	/** Reject inconsistent registration when the adapter uses limits during capture. */
+	default void validateLimits(Limits limits) {}
 
 	/** Each poll starts with fresh inputs. Report connection and session even when there is no new frame. */
 	default void updateInputs(ObjectDetectionInputs inputs, double loopSeconds) {}
