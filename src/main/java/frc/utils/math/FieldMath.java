@@ -3,6 +3,7 @@ package frc.utils.math;
 import edu.wpi.first.math.geometry.Rotation2d;
 import edu.wpi.first.math.geometry.Rotation3d;
 import edu.wpi.first.math.geometry.Pose2d;
+import edu.wpi.first.math.geometry.Pose3d;
 import edu.wpi.first.math.geometry.Translation2d;
 import edu.wpi.first.math.geometry.Translation3d;
 import frc.constants.MathConstants;
@@ -17,6 +18,10 @@ public class FieldMath {
 
 	public static Translation2d getRelativeTranslation(Pose2d relativeTo, Translation2d toRelative) {
 		return getRelativeTranslation(relativeTo.getTranslation(), toRelative).rotateBy(relativeTo.getRotation().unaryMinus());
+	}
+
+	public static Translation3d getRelativeTranslation(Pose3d relativeTo, Translation3d toRelative) {
+		return toRelative.minus(relativeTo.getTranslation()).rotateBy(relativeTo.getRotation().unaryMinus());
 	}
 
 	public static Translation2d getTranslationRelativeToZero(Pose2d relativeTo, Translation2d toRelative) {

@@ -5,6 +5,8 @@ import frc.robot.vision.DetectedObjectObservation;
 import frc.robot.vision.RobotPoseObservation;
 import frc.robot.vision.cameras.limelight.inputs.LimelightInputsSet;
 import frc.robot.vision.interfaces.ObjectDetector;
+import frc.robot.vision.objectdetection.ObjectDetectionLog;
+import frc.robot.vision.objectdetection.ObjectDetectionMath;
 import frc.robot.vision.interfaces.OrientationRequiringRobotPoseSupplier;
 import frc.robot.vision.interfaces.IndependentRobotPoseSupplier;
 import frc.utils.Conversions;
@@ -28,7 +30,6 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 	private final String logPath;
 	private final Pose3d robotRelativeCameraPose;
 
-	private final ArrayList<DetectedObjectObservation> neuralDetections;
 	private final ArrayList<DetectedObjectObservation> colorDetections;
 
 	private final LimelightInputsSet inputs;
@@ -36,7 +37,6 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 	private RobotPoseObservation mt1PoseObservation;
 	private RobotPoseObservation mt2PoseObservation;
 
-	private Function<LimelightHelpers.RawDetection, Boolean> neuralDetectionFilter;
 	private Function<LimelightHelpers.RawTarget, Boolean> colorDetectionFilter;
 	private Filter mt1PoseFilter;
 	private Filter mt2PoseFilter;
@@ -53,7 +53,6 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		this.robotRelativeCameraPose = robotRelativeCameraPose;
 		setRobotRelativeCameraPose(robotRelativeCameraPose);
 
-		this.neuralDetections = new ArrayList<>();
 		this.colorDetections = new ArrayList<>();
 
 		this.mt1PoseObservation = new RobotPoseObservation();
@@ -61,7 +60,6 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 
 		this.inputs = new LimelightInputsSet();
 
-		this.neuralDetectionFilter = rawDetection -> true;
 		this.colorDetectionFilter = rawTarget -> true;
 		this.mt1PoseFilter = Filter.nonFilteringFilter();
 		this.mt2PoseFilter = Filter.nonFilteringFilter();
@@ -70,37 +68,6 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		this.calculateMT2StdDevs = () -> LimelightStdDevCalculations.DEFAULT_STD_DEVS;
 
 		setPipeline(pipeline);
-	}
-
-	public void updateNeuralDetection() {
-		if (pipeline.isNeuralDetecting()) {
-			neuralDetections.clear();
-
-			inputs.neuralDetectionInputs().target2dValues = LimelightTarget2dValues.fromArray(LimelightHelpers.getT2DArray(name));
-			inputs.neuralDetectionInputs().rawDetections = LimelightHelpers.getRawDetections(name);
-			Logger.processInputs(logPath + "/neuralDetectionInputs", inputs.neuralDetectionInputs());
-
-			if (getTarget2dValues().isValid()) {
-				for (LimelightHelpers.RawDetection rawDetection : getRawDetections()) {
-					if (neuralDetectionFilter.apply(rawDetection)) {
-						pipeline.getDetectedObjectType(rawDetection.classId()).ifPresent(objectType -> {
-							DetectedObjectObservation observation = ObjectDetectionMath.getDetectedObjectObservation(
-								robotRelativeCameraPose,
-								objectType,
-								Angle2d.fromDegrees(rawDetection.txnc()),
-								Angle2d.fromDegrees(rawDetection.tync()),
-								getTarget2dTimestampSeconds(getTarget2dValues())
-							);
-
-							if (doesObservationExist(observation)) {
-								neuralDetections.add(observation);
-							}
-						});
-					}
-				}
-			}
-			Logger.recordOutput(logPath + "/neuralDetections", neuralDetections.toArray(new DetectedObjectObservation[0]));
-		}
 	}
 
 	public void updateColorDetection() {
@@ -130,7 +97,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 					}
 				}
 			}
-			Logger.recordOutput(logPath + "/colorDetections", colorDetections.toArray(new DetectedObjectObservation[0]));
+			ObjectDetectionLog.recordObservations(logPath + "/colorDetections", colorDetections);
 		}
 	}
 
@@ -186,9 +153,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 
 	@Override
 	public List<DetectedObjectObservation> getRobotRelativeObjectTranslations() {
-		if (pipeline.isNeuralDetecting()) {
-			return getRobotRelativeNeuralDetections();
-		} else if (pipeline.isColorDetecting()) {
+		if (pipeline.isColorDetecting()) {
 			return getRobotRelativeColorDetections();
 		}
 		return new ArrayList<>();
@@ -212,22 +177,11 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		return Optional.empty();
 	}
 
-	public List<DetectedObjectObservation> getRobotRelativeNeuralDetections() {
-		if (pipeline.isNeuralDetecting()) {
-			return (ArrayList<DetectedObjectObservation>) neuralDetections.clone();
-		}
-		return new ArrayList<>();
-	}
-
 	public List<DetectedObjectObservation> getRobotRelativeColorDetections() {
 		if (pipeline.isColorDetecting()) {
 			return (ArrayList<DetectedObjectObservation>) colorDetections.clone();
 		}
 		return new ArrayList<>();
-	}
-
-	public Function<LimelightHelpers.RawDetection, Boolean> getNeuralDetectionFilter() {
-		return neuralDetectionFilter;
 	}
 
 	public Function<LimelightHelpers.RawTarget, Boolean> getColorDetectionFilter() {
@@ -260,10 +214,6 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		LimelightHelpers.setPipelineIndex(name, pipeline.getPipelineIndex());
 	}
 
-	public void setNeuralDetectionFilter(Function<LimelightHelpers.RawDetection, Boolean> neuralDetectionFilter) {
-		this.neuralDetectionFilter = neuralDetectionFilter;
-	}
-
 	public void setColorDetectionFilter(Function<LimelightHelpers.RawTarget, Boolean> colorDetectionFilter) {
 		this.colorDetectionFilter = colorDetectionFilter;
 	}
@@ -285,16 +235,10 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 	}
 
 	protected LimelightTarget2dValues getTarget2dValues() {
-		if (pipeline.isNeuralDetecting()) {
-			return inputs.neuralDetectionInputs().target2dValues;
-		} else if (pipeline.isColorDetecting()) {
+		if (pipeline.isColorDetecting()) {
 			return inputs.colorDetectionInputs().target2dValues;
 		}
 		return new LimelightTarget2dValues();
-	}
-
-	protected LimelightHelpers.RawDetection[] getRawDetections() {
-		return inputs.neuralDetectionInputs().rawDetections;
 	}
 
 	protected LimelightHelpers.RawTarget[] getRawTargets() {
@@ -331,7 +275,12 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 
 	private static double getTarget2dTimestampSeconds(LimelightTarget2dValues target2dValues) {
 		return TimeUtil.getCurrentTimeSeconds()
-			- Conversions.milliSecondsToSeconds(target2dValues.targetLatencyMilliseconds() + target2dValues.captureLatencyMilliseconds());
+			- getTargetLatencySeconds(target2dValues.targetLatencyMilliseconds(), target2dValues.captureLatencyMilliseconds());
+	}
+
+	/** The t2d summary reports processing and capture latency in milliseconds. */
+	static double getTargetLatencySeconds(double processingMilliseconds, double captureMilliseconds) {
+		return Conversions.milliSecondsToSeconds(processingMilliseconds + captureMilliseconds);
 	}
 
 	private static boolean doesObservationExist(DetectedObjectObservation detectedObjectObservation) {

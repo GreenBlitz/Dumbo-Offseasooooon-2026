@@ -4,6 +4,7 @@
 
 package frc.robot;
 
+import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
@@ -28,6 +29,10 @@ import frc.robot.subsystems.swerve.factories.modules.ModulesFactory;
 import frc.robot.vision.cameras.limelight.Limelight;
 import frc.robot.vision.cameras.limelight.LimelightFilters;
 import frc.robot.vision.cameras.limelight.LimelightStdDevCalculations;
+import frc.robot.vision.interfaces.ObjectDetector;
+import frc.robot.vision.objectdetection.ObjectDetectionConstants;
+import frc.robot.vision.objectdetection.ObjectDetectionManager;
+import frc.utils.TimedValue;
 import frc.utils.angle2d.Angle2d;
 import frc.utils.auto.PathPlannerAutoWrapper;
 import frc.utils.battery.BatteryUtil;
@@ -35,6 +40,7 @@ import frc.utils.brakestate.BrakeMode;
 import frc.utils.brakestate.BrakeStateManager;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * This class is where the bulk of the robot should be declared. Since Command-based is a "declarative" paradigm, very little robot logic should
@@ -56,6 +62,7 @@ public class Robot {
 	private final IMUWrapper imu;
 	private final IPoseEstimator poseEstimator;
 	private final List<Limelight> limelights;
+	private final ObjectDetectionManager objectDetectionManager;
 
 	public Robot() {
 		BatteryUtil.scheduleLimiter();
@@ -121,6 +128,8 @@ public class Robot {
 
 		swerve.setHeadingSupplier(() -> Angle2d.fromRotation2d(poseEstimator.getEstimatedPose().getRotation()));
 
+		this.objectDetectionManager = ObjectDetectionConstants
+			.create(ROBOT_TYPE, this::getObjectTrackingPose, poseEstimator::getEstimatedPoseAtTimestamp);
 		configureBrakeStateChooser();
 	}
 
@@ -148,6 +157,7 @@ public class Robot {
 
 		BatteryUtil.logStatus();
 		BusChain.logChainsStatuses();
+		objectDetectionManager.update();
 		CommandScheduler.getInstance().run(); // Should be last
 	}
 
@@ -173,6 +183,20 @@ public class Robot {
 
 	public DynamicMotionMagicArm getArm() {
 		return arm;
+	}
+
+	/** Read the timestamp of the last sample used by Swerve.getAllOdometryData without updating any sensors. */
+	private Optional<TimedValue<Pose2d>> getObjectTrackingPose() {
+		int count = swerve.getNumberOfOdometrySamples();
+		if (count == 0) {
+			return Optional.empty();
+		}
+		double timestamp = imu.getYawSignal().getTimestamps()[count - 1];
+		return Optional.of(new TimedValue<>(poseEstimator.getEstimatedPose(), timestamp));
+	}
+
+	public ObjectDetector getObjectDetector() {
+		return objectDetectionManager;
 	}
 
 	public List<Limelight> getLimelights() {
