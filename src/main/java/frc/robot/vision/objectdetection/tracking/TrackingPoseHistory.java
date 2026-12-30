@@ -3,6 +3,7 @@ package frc.robot.vision.objectdetection.tracking;
 import edu.wpi.first.math.geometry.Pose2d;
 import edu.wpi.first.math.interpolation.TimeInterpolatableBuffer;
 import frc.utils.TimedValue;
+import frc.utils.math.ToleranceMath;
 import org.littletonrobotics.junction.AutoLog;
 import org.littletonrobotics.junction.Logger;
 
@@ -46,6 +47,29 @@ final class TrackingPoseHistory {
 	}
 
 	Optional<Pose2d> update(double nowSeconds, Set<Double> captureTimes) {
+		updateInputs(captureTimes);
+		var pose = inputs.pose;
+		double timestamp = inputs.timestampSeconds;
+		var buffer = history.getInternalBuffer();
+		if (!isValidSample(pose, timestamp, nowSeconds)) {
+			history.clear();
+			return Optional.empty();
+		}
+		if (!buffer.isEmpty() && (timestamp < buffer.lastKey() || timestamp - buffer.lastKey() > maximumGapSeconds)) {
+			history.clear();
+			history.addSample(timestamp, pose);
+			return Optional.empty();
+		}
+		history.addSample(timestamp, pose);
+		for (var capture : inputs.captures) {
+			if (isCovered(capture.timestampSeconds(), timestamp) && isFinite(capture.pose())) {
+				history.addSample(capture.timestampSeconds(), capture.pose());
+			}
+		}
+		return timestamp <= nowSeconds ? Optional.of(pose) : sampleAt(nowSeconds);
+	}
+
+	private void updateInputs(Set<Double> captureTimes) {
 		// Replay the same motion evidence even if the robot's live signal timestamps are unavailable.
 		inputs.pose = Pose2d.kZero;
 		inputs.timestampSeconds = Double.NaN;
@@ -58,46 +82,34 @@ final class TrackingPoseHistory {
 			});
 		}
 		Logger.processInputs("ObjectDetection/Tracking/Motion", inputs);
-		var pose = inputs.pose;
-		double timestamp = inputs.timestampSeconds;
-		var buffer = history.getInternalBuffer();
-		if (
-			!isFinite(pose)
-				|| !Double.isFinite(nowSeconds)
-				|| !Double.isFinite(timestamp)
-				|| timestamp < 0
-				|| Math.abs(nowSeconds - timestamp) > maximumGapSeconds
-		) {
-			history.clear();
-			return Optional.empty();
-		}
-		if (!buffer.isEmpty() && (timestamp < buffer.lastKey() || timestamp - buffer.lastKey() > maximumGapSeconds)) {
-			history.clear();
-			history.addSample(timestamp, pose);
-			return Optional.empty();
-		}
-		history.addSample(timestamp, pose);
-		for (var capture : inputs.captures) {
-			if (capture.timestampSeconds() >= buffer.firstKey() && capture.timestampSeconds() <= timestamp && isFinite(capture.pose())) {
-				history.addSample(capture.timestampSeconds(), capture.pose());
-			}
-		}
-		return timestamp <= nowSeconds ? Optional.of(pose) : sampleAt(nowSeconds);
+	}
+
+	private boolean isValidSample(Pose2d pose, double timestamp, double nowSeconds) {
+		return isFinite(pose)
+			&& Double.isFinite(nowSeconds)
+			&& Double.isFinite(timestamp)
+			&& timestamp >= 0
+			&& Math.abs(nowSeconds - timestamp) <= maximumGapSeconds;
 	}
 
 	/** Interpolating across a vision correction would smear the correction over a robot loop. Sample the exact capture instead. */
 	private CapturePose[] readCapturePoses(Set<Double> captureTimes, double latestSeconds) {
-		var buffer = history.getInternalBuffer();
-		if (buffer.isEmpty() || captureTimes.isEmpty()) {
+		if (captureTimes.isEmpty()) {
 			return NO_CAPTURES;
 		}
 		var captures = new ArrayList<CapturePose>();
 		for (double time : captureTimes) {
-			if (time >= buffer.firstKey() && time < latestSeconds) {
+			if (time < latestSeconds && isCovered(time, latestSeconds)) {
 				estimatedPoseAt.apply(time).filter(TrackingPoseHistory::isFinite).ifPresent(pose -> captures.add(new CapturePose(time, pose)));
 			}
 		}
 		return captures.toArray(NO_CAPTURES);
+	}
+
+	// The latest sample may still be waiting to enter the buffer when we query the estimator.
+	private boolean isCovered(double timestamp, double latestSeconds) {
+		var buffer = history.getInternalBuffer();
+		return !buffer.isEmpty() && Double.isFinite(timestamp) && ToleranceMath.isInRange(timestamp, buffer.firstKey(), latestSeconds);
 	}
 
 	static boolean isFinite(Pose2d pose) {
@@ -106,7 +118,7 @@ final class TrackingPoseHistory {
 
 	Optional<Pose2d> sampleAt(double timestamp) {
 		var buffer = history.getInternalBuffer();
-		if (buffer.isEmpty() || !Double.isFinite(timestamp) || timestamp < buffer.firstKey() || timestamp > buffer.lastKey()) {
+		if (buffer.isEmpty() || !isCovered(timestamp, buffer.lastKey())) {
 			return Optional.empty();
 		}
 		return history.getSample(timestamp);

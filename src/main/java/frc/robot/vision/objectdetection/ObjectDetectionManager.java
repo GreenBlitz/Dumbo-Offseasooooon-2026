@@ -3,7 +3,6 @@ package frc.robot.vision.objectdetection;
 import frc.robot.vision.DetectedObjectObservation;
 import frc.robot.vision.DetectedObjectType;
 import frc.robot.vision.interfaces.ObjectDetector;
-import frc.robot.vision.objectdetection.ObjectDetectionConfig.Limits;
 import frc.robot.vision.objectdetection.ObjectDetectionFrame.ObjectBearing;
 import frc.robot.vision.objectdetection.ObjectDetectionFrame.Result;
 import frc.robot.vision.objectdetection.ObjectDetectionIO.InputStatus;
@@ -67,25 +66,16 @@ public class ObjectDetectionManager implements ObjectDetector {
 		if (!name.equals(io.getName())) {
 			throw new IllegalArgumentException("IO name does not match camera name");
 		}
-		var camera = registerCamera(io, config.limits(), frame -> frame.process(config));
+		io.validateLimits(config.limits());
+
+		var camera = new CameraState(io, config);
+		cameras.put(name, camera);
 		types = definitions;
 		Logger.recordOutput(camera.logPath + "/Model", model.modelName());
 	}
 
 	public void addCamera(ObjectDetectionIO io, ObjectDetectionConfig config) {
 		addCamera(io.getName(), config, () -> io);
-	}
-
-	public void addCamera(ObjectDetectionIO io, Limits limits, Function<ObjectDetectionFrame, Result> processFrame) {
-		checkName(io.getName());
-		registerCamera(io, limits, processFrame);
-	}
-
-	private CameraState registerCamera(ObjectDetectionIO io, Limits limits, Function<ObjectDetectionFrame, Result> processFrame) {
-		io.validateLimits(limits);
-		var camera = new CameraState(io, limits, processFrame);
-		cameras.put(camera.name, camera);
-		return camera;
 	}
 
 	private void checkName(String name) {
@@ -194,24 +184,23 @@ public class ObjectDetectionManager implements ObjectDetector {
 		private final String name;
 		private final String logPath;
 		private final ObjectDetectionIO io;
-		private final Limits limits;
-		private final Function<ObjectDetectionFrame, Result> processFrame;
+		private final ObjectDetectionConfig config;
 
 		private long droppedFrames;
 		private long session = -1;
 		private long lastFrameID = -1;
-		private long lastPublishMicros = -1;
+		// Pipeline changes and cached frames at disconnect also block earlier publications.
+		private long lastAcceptedPublicationMicros = -1;
 		private double lastCaptureTimeSeconds = Double.NEGATIVE_INFINITY;
 		private SourceStatus status = SourceStatus.NO_UPDATE;
 		private ObjectDetectionFrame latestFrame;
 		private Result result = Result.EMPTY;
 
-		private CameraState(ObjectDetectionIO io, Limits limits, Function<ObjectDetectionFrame, Result> processFrame) {
+		private CameraState(ObjectDetectionIO io, ObjectDetectionConfig config) {
 			this.name = io.getName();
 			this.logPath = "ObjectDetection/Cameras/" + name;
 			this.io = io;
-			this.limits = Objects.requireNonNull(limits);
-			this.processFrame = Objects.requireNonNull(processFrame);
+			this.config = config;
 		}
 
 		private boolean update(double nowSeconds) {
@@ -225,15 +214,15 @@ public class ObjectDetectionManager implements ObjectDetector {
 					inputs.status = InputStatus.IO_ERROR;
 					Logger.recordOutput(logPath + "/LastIOError", exception.toString());
 				}
-				inputs.validateForLogging(limits.maximumDetections());
+				inputs.validateForLogging(config.limits().maximumDetections());
 			}
 			Logger.processInputs(logPath + "/Inputs", inputs);
 			if (replay) {
-				inputs.validateForLogging(limits.maximumDetections());
+				inputs.validateForLogging(config.limits().maximumDetections());
 			}
 			status = process(inputs, nowSeconds);
 			// Silence and late packets cannot extend the lifetime of an accepted measurement.
-			if (latestFrame != null && limits.isExpired(latestFrame.captureTimeSeconds(), nowSeconds)) {
+			if (latestFrame != null && config.limits().isExpired(latestFrame.captureTimeSeconds(), nowSeconds)) {
 				status = clear(SourceStatus.STALE);
 			}
 			Logger.recordOutput(logPath + "/Status", status);
@@ -251,7 +240,7 @@ public class ObjectDetectionManager implements ObjectDetector {
 			if (!inputs.connected) {
 				// Block cached publications across a disconnect.
 				if (inputs.status == InputStatus.FRAME && Conversions.microSecondsToSeconds(inputs.publishMicros) <= nowSeconds) {
-					lastPublishMicros = Math.max(lastPublishMicros, inputs.publishMicros);
+					lastAcceptedPublicationMicros = Math.max(lastAcceptedPublicationMicros, inputs.publishMicros);
 				}
 				return clear(SourceStatus.DISCONNECTED);
 			}
@@ -281,24 +270,27 @@ public class ObjectDetectionManager implements ObjectDetector {
 				return clear(SourceStatus.MALFORMED);
 			}
 			// Pipeline changes can restart frame IDs. Publication time stays on the robot clock.
-			if (inputs.status == InputStatus.WRONG_PIPELINE || inputs.pipelineIndex != limits.expectedPipelineIndex()) {
-				if (inputs.publishMicros < lastPublishMicros || inputs.publishMicros == lastPublishMicros && latestFrame != null) {
+			if (inputs.status == InputStatus.WRONG_PIPELINE || inputs.pipelineIndex != config.limits().expectedPipelineIndex()) {
+				if (
+					inputs.publishMicros < lastAcceptedPublicationMicros
+						|| inputs.publishMicros == lastAcceptedPublicationMicros && latestFrame != null
+				) {
 					return SourceStatus.OUT_OF_ORDER;
 				}
-				lastPublishMicros = inputs.publishMicros;
+				lastAcceptedPublicationMicros = inputs.publishMicros;
 				return clear(SourceStatus.WRONG_PIPELINE);
 			}
 			if (inputs.frameID < 0) {
 				return clear(SourceStatus.MALFORMED);
 			}
-			if (inputs.frameID == lastFrameID && inputs.publishMicros >= lastPublishMicros) {
+			if (inputs.frameID == lastFrameID && inputs.publishMicros >= lastAcceptedPublicationMicros) {
 				return SourceStatus.DUPLICATE;
 			}
-			if (inputs.publishMicros <= lastPublishMicros) {
+			if (inputs.publishMicros <= lastAcceptedPublicationMicros) {
 				return SourceStatus.OUT_OF_ORDER;
 			}
 			boolean validTime = inputs.hasValidTime(nowSeconds);
-			boolean expired = validTime && limits.isExpired(inputs.captureTimeSeconds, nowSeconds);
+			boolean expired = validTime && config.limits().isExpired(inputs.captureTimeSeconds, nowSeconds);
 			if (inputs.hasFrameCounter && inputs.frameID < lastFrameID && !expired) {
 				return SourceStatus.OUT_OF_ORDER;
 			}
@@ -324,7 +316,7 @@ public class ObjectDetectionManager implements ObjectDetector {
 				}
 			}
 			lastFrameID = inputs.frameID;
-			lastPublishMicros = inputs.publishMicros;
+			lastAcceptedPublicationMicros = inputs.publishMicros;
 			lastCaptureTimeSeconds = inputs.captureTimeSeconds;
 			latestFrame = inputs.toFrame(name);
 			if (latestFrame.detections().isEmpty()) {
@@ -332,7 +324,7 @@ public class ObjectDetectionManager implements ObjectDetector {
 				return SourceStatus.EMPTY_FRAME;
 			}
 			try {
-				result = Objects.requireNonNull(processFrame.apply(latestFrame));
+				result = latestFrame.process(config);
 				return SourceStatus.NEW_FRAME;
 			} catch (RuntimeException exception) {
 				Logger.recordOutput(logPath + "/LastProcessingError", exception.toString());

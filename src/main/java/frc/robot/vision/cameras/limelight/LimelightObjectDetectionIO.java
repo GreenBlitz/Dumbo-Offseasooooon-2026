@@ -123,7 +123,8 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO {
 	private TopicSnapshot lastSnapshot;
 	private LimelightDetectorFrame pendingExposure;
 	private long blockedThroughMicros;
-	private long lastFrameMicros = -1;
+	// Only fresh frames emitted by this adapter advance transport ordering.
+	private long lastEmittedPublicationMicros = -1;
 	private long session;
 	private int lastTargetCount = -1;
 	private long wrongPipelineMicros;
@@ -230,7 +231,7 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO {
 			inputs.timestampOrigin = TimestampOrigin.PUBLICATION_MINUS_LATENCY;
 			inputs.setDetections(frame.detections(), frame.malformedIndices());
 			if (!limits.isExpired(inputs.captureTimeSeconds, loopSeconds)) {
-				lastFrameMicros = frame.publishMicros();
+				lastEmittedPublicationMicros = frame.publishMicros();
 			}
 		}
 	}
@@ -259,7 +260,7 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO {
 		boolean wrongType = checkType && !missingType && !profile.expectedPipelineType().get().equals(snapshot.pipeTypeValue());
 		if (wrongIndex || wrongType) {
 			long changed = Math.max(wrongIndex ? snapshot.pipeMicros() : 0, wrongType ? snapshot.pipeTypeMicros() : 0);
-			if (changed <= lastFrameMicros || changed < wrongPipelineMicros || isFuture(changed, now)) {
+			if (changed <= lastEmittedPublicationMicros || changed < wrongPipelineMicros || isFuture(changed, now)) {
 				inputs.status = InputStatus.OUT_OF_ORDER;
 				return false;
 			}
@@ -298,7 +299,7 @@ public class LimelightObjectDetectionIO implements ObjectDetectionIO {
 		if (pendingExposure != null && snapshot.publishMicros() <= pendingExposure.publishMicros()) {
 			return null;
 		}
-		if (snapshot.publishMicros() < lastFrameMicros) {
+		if (snapshot.publishMicros() < lastEmittedPublicationMicros) {
 			return new LimelightDetectorFrame(InputStatus.OUT_OF_ORDER, snapshot);
 		}
 		if (snapshot.t2dMicros() <= blockedThroughMicros) {
