@@ -4,12 +4,15 @@ import edu.wpi.first.math.MathUtil;
 import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.AreaUnit;
 import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.CornerOrigin;
 import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.Profile;
+import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.TopicSnapshot;
 import frc.robot.vision.cameras.limelight.LimelightObjectDetectionIO.VerticalAngle;
 import frc.robot.vision.objectdetection.ObjectDetectionConfig.Limits;
 import frc.robot.vision.objectdetection.ObjectDetectionIO.InputStatus;
 import frc.robot.vision.objectdetection.RawObjectDetection.BoundingBox;
 import frc.robot.vision.objectdetection.RawObjectDetection;
 import frc.utils.Conversions;
+import frc.utils.limelight.LimelightHelpersAdditions;
+import frc.utils.limelight.LimelightHelpers.RawDetection;
 import frc.utils.math.ToleranceMath;
 
 import java.util.ArrayList;
@@ -17,170 +20,121 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
 
-/** One normalized Limelight exposure assembled from binary NetworkTables topics (hb, getpipe, t2d and rawdetections). */
+import static frc.utils.limelight.LimelightHelpersAdditions.RAW_DETECTION_STRIDE;
+
+/** One neural detection measurement decoded from the two timestamped Limelight arrays. */
 record LimelightDetectorFrame(
 	InputStatus status,
 	long publishMicros,
 	int pipelineIndex,
-	long frameID,
 	double latencySeconds,
+	int targetCount,
 	List<RawObjectDetection> detections,
 	List<Integer> malformedIndices
 ) {
 
-	static final int RAW_DETECTION_STRIDE = 12;
-	private static final double MAX_EXACT_INTEGRAL_DOUBLE = 9_007_199_254_740_992.0; // 2^53
 	private static final double PRIMARY_MATCH_TOLERANCE = 1e-3;
 
-	LimelightDetectorFrame(InputStatus status, long publishMicros, int pipelineIndex, long frameID) {
-		this(status, publishMicros, pipelineIndex, frameID, 0, List.of(), List.of());
+	LimelightDetectorFrame(InputStatus status, TopicSnapshot snapshot) {
+		this(status, snapshot.publishMicros(), snapshot.pipelineIndex(), 0, 0, List.of(), List.of());
 	}
 
 	double captureSeconds() {
 		return Conversions.microSecondsToSeconds(publishMicros) - latencySeconds;
 	}
 
-	boolean follows(LimelightDetectorFrame previous) {
-		return publishMicros > previous.publishMicros && frameID > previous.frameID && captureSeconds() >= previous.captureSeconds();
+	private static boolean isExactNonNegativeInt(double value) {
+		return value >= 0 && value == (int) value;
 	}
 
-	static boolean isExactNonNegativeLong(double value) {
-		return Double.isFinite(value) && value >= 0 && value <= MAX_EXACT_INTEGRAL_DOUBLE && value == Math.rint(value);
-	}
-
-	static boolean isExactNonNegativeInt(double value) {
-		return Double.isFinite(value) && value >= 0 && value <= Integer.MAX_VALUE && value == (int) value;
-	}
-
-	static boolean hasWellFormedSummary(double[] t2d, double[] rawDetections) {
-		return t2d != null
-			&& t2d.length == LimelightTarget2dValues.AMOUNT_OF_TARGET2D_VALUES
-			&& rawDetections != null
-			&& rawDetections.length % RAW_DETECTION_STRIDE == 0
-			&& (t2d[0] == 0.0 || t2d[0] == 1.0)
-			&& isExactNonNegativeInt(t2d[1])
-			&& (t2d[0] == 1.0) == ((int) t2d[1] > 0);
-	}
-
-	/**
-	 * True when t2d and rawdetections came from two different NT4 timestamps and disagree on target presence or the primary target, indicating
-	 * an in-flight multi-topic flush across consecutive exposures.
-	 */
-	static boolean isInFlightTear(double[] t2d, long t2dMicros, double[] rawDetections, long rawMicros) {
-		if (t2dMicros == rawMicros || !hasWellFormedSummary(t2d, rawDetections)) {
-			return false;
-		}
-		boolean valid = t2d[0] == 1.0;
-		int rawCount = rawDetections.length / RAW_DETECTION_STRIDE;
-		if (valid != (rawCount > 0)) {
-			return true;
-		}
-		return valid && !containsPrimaryTarget(t2d, rawDetections, rawCount);
-	}
-
-	private static boolean containsPrimaryTarget(double[] t2d, double[] rawDetections, int rawCount) {
-		double primaryClass = t2d[10];
-		double primaryYaw = t2d[6];
-		double primaryPitch = t2d[7];
-		double primaryArea = t2d[8];
+	static LimelightDetectorFrame decode(Profile profile, Limits limits, TopicSnapshot snapshot) {
+		double[] t2d = snapshot.t2dValue();
+		double[] raw = snapshot.rawValue();
+		// The supplied parsers default invalid lengths to empty and cast integer fields.
 		if (
-			!isExactNonNegativeInt(primaryClass)
-				|| !Double.isFinite(primaryYaw)
-				|| !Double.isFinite(primaryPitch)
-				|| !Double.isFinite(primaryArea)
+			t2d.length != LimelightTarget2dValues.AMOUNT_OF_TARGET2D_VALUES
+				|| raw.length % RAW_DETECTION_STRIDE != 0
+				|| (t2d[0] != 0 && t2d[0] != 1)
+				|| !isExactNonNegativeInt(t2d[1])
+				|| t2d[0] == 1 && !isExactNonNegativeInt(t2d[10])
 		) {
-			return false;
+			return new LimelightDetectorFrame(InputStatus.MALFORMED, snapshot);
 		}
-		for (int i = 0; i < rawCount; i++) {
-			int base = i * RAW_DETECTION_STRIDE;
-			if (
-				rawDetections[base] == primaryClass
-					&& Math.abs(rawDetections[base + 1] - primaryYaw) <= PRIMARY_MATCH_TOLERANCE
-					&& Math.abs(rawDetections[base + 2] - primaryPitch) <= PRIMARY_MATCH_TOLERANCE
-					&& Math.abs(rawDetections[base + 3] - primaryArea) <= PRIMARY_MATCH_TOLERANCE
-			) {
-				return true;
+
+		var target = LimelightTarget2dValues.fromArray(t2d);
+		double processingMillis = target.targetLatencyMilliseconds();
+		double captureMillis = target.captureLatencyMilliseconds();
+		double latency = Limelight.getTargetLatencySeconds(processingMillis, captureMillis);
+		if (
+			target.isValid() != (target.targetCount() > 0)
+				|| processingMillis < 0
+				|| captureMillis < 0
+				|| !Double.isFinite(latency)
+				|| latency > Conversions.microSecondsToSeconds(snapshot.publishMicros())
+		) {
+			return new LimelightDetectorFrame(InputStatus.MALFORMED, snapshot);
+		}
+
+		int count = raw.length / RAW_DETECTION_STRIDE;
+		if (count > profile.maxDetections() || limits != null && count > limits.maximumDetections()) {
+			return new LimelightDetectorFrame(InputStatus.OVERFLOW, snapshot);
+		}
+
+		var detections = LimelightHelpersAdditions.parseRawDetections(raw);
+		boolean foundPrimary = false;
+		var normalized = new ArrayList<RawObjectDetection>(count);
+		var malformed = new ArrayList<Integer>();
+		for (int i = 0; i < count; i++) {
+			try {
+				require(isExactNonNegativeInt(raw[i * RAW_DETECTION_STRIDE]));
+				foundPrimary = foundPrimary || matchesPrimaryTarget(target, detections[i]);
+				normalized.add(normalize(detections[i], profile));
+			} catch (IllegalArgumentException exception) {
+				malformed.add(i);
 			}
 		}
-		return false;
-	}
-
-	static LimelightDetectorFrame decode(
-		Profile profile,
-		Limits limits,
-		long publishMicros,
-		int pipelineIndex,
-		String pipelineType,
-		double heartbeat,
-		double[] t2d,
-		double[] rawDetections
-	) {
-		int reportedPipeline = pipelineIndex >= 0 && pipelineIndex <= 9 ? pipelineIndex : -1;
-		long frame = isExactNonNegativeLong(heartbeat) ? (long) heartbeat : -1;
-		try {
-			require(reportedPipeline >= 0 && frame >= 0);
-			if (profile.expectedPipelineType().isPresent()) {
-				require(pipelineType != null && !pipelineType.isBlank());
-				if (!profile.expectedPipelineType().get().equals(pipelineType)) {
-					return new LimelightDetectorFrame(InputStatus.WRONG_PIPELINE, publishMicros, reportedPipeline, frame);
-				}
-			}
-			if (limits != null && reportedPipeline != limits.expectedPipelineIndex()) {
-				return new LimelightDetectorFrame(InputStatus.WRONG_PIPELINE, publishMicros, reportedPipeline, frame);
-			}
-			require(hasWellFormedSummary(t2d, rawDetections));
-			boolean hasTargets = t2d[0] == 1.0;
-			int count = rawDetections.length / RAW_DETECTION_STRIDE;
-			require(hasTargets == (count > 0));
-			double processingMillis = t2d[2];
-			double captureMillis = t2d[3];
-			double latency = Limelight.getTargetLatencySeconds(processingMillis, captureMillis);
-			require(Double.isFinite(processingMillis) && processingMillis >= 0 && Double.isFinite(captureMillis) && captureMillis >= 0);
-			require(Double.isFinite(latency));
-			if (count > profile.maxDetections() || limits != null && count > limits.maximumDetections()) {
-				return new LimelightDetectorFrame(InputStatus.OVERFLOW, publishMicros, reportedPipeline, frame);
-			}
-
-			var detections = new ArrayList<RawObjectDetection>(count);
-			var malformed = new ArrayList<Integer>();
-			for (int i = 0; i < count; i++) {
-				try {
-					detections.add(normalize(rawDetections, i * RAW_DETECTION_STRIDE, profile));
-				} catch (IllegalArgumentException exception) {
-					malformed.add(i);
-				}
-			}
-			// A corrupt non-empty detection array must never masquerade as a verified empty scene.
-			require(count == 0 || !detections.isEmpty());
+		if (target.isValid() ? !foundPrimary : count > 0) {
+			// Different publications can briefly disagree while the second topic catches up.
 			return new LimelightDetectorFrame(
-				InputStatus.FRAME,
-				publishMicros,
-				reportedPipeline,
-				frame,
-				latency,
-				List.copyOf(detections),
-				List.copyOf(malformed)
+				snapshot.t2dMicros() == snapshot.rawMicros() ? InputStatus.MALFORMED : InputStatus.NO_UPDATE,
+				snapshot
 			);
-		} catch (IllegalArgumentException exception) {
-			return new LimelightDetectorFrame(InputStatus.MALFORMED, publishMicros, reportedPipeline, frame);
 		}
+
+		if (count > 0 && normalized.isEmpty()) {
+			return new LimelightDetectorFrame(InputStatus.MALFORMED, snapshot);
+		}
+		return new LimelightDetectorFrame(
+			InputStatus.FRAME,
+			snapshot.publishMicros(),
+			snapshot.pipelineIndex(),
+			latency,
+			target.targetCount(),
+			List.copyOf(normalized),
+			List.copyOf(malformed)
+		);
 	}
 
-	private static RawObjectDetection normalize(double[] rawDetections, int base, Profile profile) {
-		double rawClass = rawDetections[base];
-		require(isExactNonNegativeInt(rawClass));
-		double yawDegrees = rawDetections[base + 1];
-		double pitchDegrees = rawDetections[base + 2];
-		require(Double.isFinite(yawDegrees) && Double.isFinite(pitchDegrees) && Math.abs(yawDegrees) < 90 && Math.abs(pitchDegrees) < 90);
-		double area = rawDetections[base + 3] * (profile.area() == AreaUnit.FRACTION ? 100 : 1);
+	private static boolean matchesPrimaryTarget(LimelightTarget2dValues target, RawDetection detection) {
+		return detection.classId() == target.targetDetectorClassIndex()
+			&& Math.abs(detection.txnc() - target.targetXNoCrosshair().getDegrees()) <= PRIMARY_MATCH_TOLERANCE
+			&& Math.abs(detection.tync() - target.targetYNoCrosshair().getDegrees()) <= PRIMARY_MATCH_TOLERANCE
+			&& Math.abs(detection.ta() - target.targetAreaPercentage()) <= PRIMARY_MATCH_TOLERANCE;
+	}
+
+	private static RawObjectDetection normalize(RawDetection detection, Profile profile) {
+		double yawDegrees = detection.txnc();
+		double pitchDegrees = detection.tync();
+		require(Math.abs(yawDegrees) < 90 && Math.abs(pitchDegrees) < 90);
+		double area = detection.ta() * (profile.area() == AreaUnit.FRACTION ? 100 : 1);
 		require(ToleranceMath.isInRange(area, 0, 100));
 		return new RawObjectDetection(
-			(int) rawClass,
+			detection.classId(),
 			OptionalDouble.empty(),
 			toRobotRadians(-yawDegrees),
 			toRobotRadians(profile.verticalAngle() == VerticalAngle.POSITIVE_DOWN ? -pitchDegrees : pitchDegrees),
 			area,
-			boundingBox(rawDetections, base + 4, profile),
+			boundingBox(detection, profile),
 			Optional.empty()
 		);
 	}
@@ -189,39 +143,41 @@ record LimelightDetectorFrame(
 		return degrees == 0 ? 0 : Math.toRadians(degrees);
 	}
 
-	private static Optional<BoundingBox> boundingBox(double[] rawDetections, int cornerOffset, Profile profile) {
+	private static Optional<BoundingBox> boundingBox(RawDetection detection, Profile profile) {
+		double[] corners = {
+			detection.corner0_X(),
+			detection.corner0_Y(),
+			detection.corner1_X(),
+			detection.corner1_Y(),
+			detection.corner2_X(),
+			detection.corner2_Y(),
+			detection.corner3_X(),
+			detection.corner3_Y()};
 		boolean allZero = true;
-		for (int i = 0; i < 8; i++) {
-			double coordinate = rawDetections[cornerOffset + i];
-			require(Double.isFinite(coordinate));
-			if (coordinate != 0) {
-				allZero = false;
-			}
-		}
-		// When corner output is unchecked in the Limelight UI, rawdetections pads all eight corner slots with 0.0.
-		if (allZero) {
-			return Optional.empty();
-		}
-
 		double left = profile.imageWidthPixels();
 		double top = profile.imageHeightPixels();
 		double right = 0;
 		double bottom = 0;
 		CornerOrigin origin = profile.corners();
-		for (int i = 0; i < 8; i += 2) {
-			double x = rawDetections[cornerOffset + i];
-			double y = rawDetections[cornerOffset + i + 1];
+		for (int i = 0; i < corners.length; i += 2) {
+			double x = corners[i];
+			double y = corners[i + 1];
+			require(Double.isFinite(x) && Double.isFinite(y));
+			allZero &= x == 0 && y == 0;
 			if (origin != CornerOrigin.TOP_LEFT) {
-				x += profile.imageWidthPixels() / 2.0;
+				x = profile.imageWidthPixels() / 2.0 + x;
 				y = profile.imageHeightPixels() / 2.0 + (origin == CornerOrigin.CENTER_RIGHT_UP ? -y : y);
 			}
-			// Preserve the bearing of a partially clipped target while flagging edge contact for width-sensitive consumers.
 			x = MathUtil.clamp(x, 0, profile.imageWidthPixels());
 			y = MathUtil.clamp(y, 0, profile.imageHeightPixels());
 			left = Math.min(left, x);
-			right = Math.max(right, x);
 			top = Math.min(top, y);
+			right = Math.max(right, x);
 			bottom = Math.max(bottom, y);
+		}
+		// Limelight pads disabled corner output with zeros.
+		if (allZero) {
+			return Optional.empty();
 		}
 		require(right > left && bottom > top);
 		return Optional.of(BoundingBox.fromEdges(left, top, right, bottom));

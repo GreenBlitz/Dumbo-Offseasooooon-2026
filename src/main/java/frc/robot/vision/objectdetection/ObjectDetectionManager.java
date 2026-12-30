@@ -295,7 +295,7 @@ public class ObjectDetectionManager implements ObjectDetector {
 			}
 			boolean validTime = inputs.hasValidTime(nowSeconds);
 			boolean expired = validTime && limits.isExpired(inputs.captureTimeSeconds, nowSeconds);
-			if (inputs.frameID < lastFrameID && !expired) {
+			if (inputs.hasFrameCounter && inputs.frameID < lastFrameID && !expired) {
 				return SourceStatus.OUT_OF_ORDER;
 			}
 			if (!validTime) {
@@ -308,8 +308,12 @@ public class ObjectDetectionManager implements ObjectDetector {
 		}
 
 		private SourceStatus acceptFrame(ObjectDetectionInputs inputs) {
-			if (lastFrameID >= 0) {
+			if (!inputs.hasFrameCounter) {
+				droppedFrames = -1;
+			} else if (lastFrameID >= 0) {
 				droppedFrames += inputs.frameID - lastFrameID - 1;
+			}
+			if (lastFrameID >= 0) {
 				double interval = inputs.captureTimeSeconds - lastCaptureTimeSeconds;
 				if (interval > 0) {
 					Logger.recordOutput(logPath + "/FramesPerSecond", 1 / interval);

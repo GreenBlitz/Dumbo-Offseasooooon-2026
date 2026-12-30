@@ -942,46 +942,7 @@ public class LimelightHelpers {
 	public static RawDetection[] getRawDetections(String limelightName) {
 		var entry = LimelightHelpers.getLimelightNTTableEntry(limelightName, "rawdetections");
 		var rawDetectionArray = entry.getDoubleArray(new double[0]);
-		int valsPerEntry = 12;
-		if (rawDetectionArray.length % valsPerEntry != 0) {
-			return new RawDetection[0];
-		}
-
-		int numDetections = rawDetectionArray.length / valsPerEntry;
-		RawDetection[] rawDetections = new RawDetection[numDetections];
-
-		for (int i = 0; i < numDetections; i++) {
-			int baseIndex = i * valsPerEntry; // Starting index for this detection's data
-			int classId = (int) extractArrayEntry(rawDetectionArray, baseIndex);
-			double txnc = extractArrayEntry(rawDetectionArray, baseIndex + 1);
-			double tync = extractArrayEntry(rawDetectionArray, baseIndex + 2);
-			double ta = extractArrayEntry(rawDetectionArray, baseIndex + 3);
-			double corner0_X = extractArrayEntry(rawDetectionArray, baseIndex + 4);
-			double corner0_Y = extractArrayEntry(rawDetectionArray, baseIndex + 5);
-			double corner1_X = extractArrayEntry(rawDetectionArray, baseIndex + 6);
-			double corner1_Y = extractArrayEntry(rawDetectionArray, baseIndex + 7);
-			double corner2_X = extractArrayEntry(rawDetectionArray, baseIndex + 8);
-			double corner2_Y = extractArrayEntry(rawDetectionArray, baseIndex + 9);
-			double corner3_X = extractArrayEntry(rawDetectionArray, baseIndex + 10);
-			double corner3_Y = extractArrayEntry(rawDetectionArray, baseIndex + 11);
-
-			rawDetections[i] = new RawDetection(
-				classId,
-				txnc,
-				tync,
-				ta,
-				corner0_X,
-				corner0_Y,
-				corner1_X,
-				corner1_Y,
-				corner2_X,
-				corner2_Y,
-				corner3_X,
-				corner3_Y
-			);
-		}
-
-		return rawDetections;
+		return LimelightHelpersAdditions.parseRawDetections(rawDetectionArray);
 	}
 
 	/**

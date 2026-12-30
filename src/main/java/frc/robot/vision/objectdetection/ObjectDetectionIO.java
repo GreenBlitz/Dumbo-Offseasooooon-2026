@@ -52,6 +52,8 @@ public interface ObjectDetectionIO {
 		public InputStatus status = InputStatus.NO_UPDATE;
 		public long session;
 		public long frameID = -1;
+		// Sequential camera counters allow estimating drops. Timestamp IDs do not.
+		public boolean hasFrameCounter = true;
 		public int pipelineIndex = -1;
 		// Monotonic publication time on the robot clock, including across camera restarts.
 		public long publishMicros = -1;
