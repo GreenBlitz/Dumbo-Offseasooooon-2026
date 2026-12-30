@@ -13,7 +13,6 @@ import frc.utils.Conversions;
 import frc.utils.angle2d.Angle2d;
 import frc.utils.limelight.LimelightHelpers;
 import frc.utils.limelight.LimelightHelpers.PoseEstimate;
-import frc.utils.limelight.LimelightHelpers.RawFiducial;
 import frc.utils.Filter;
 import frc.utils.limelight.LimelightHelpersAdditions;
 import frc.utils.math.StandardDeviations2D;
@@ -34,25 +33,18 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		STILL
 	}
 
-	private static final int MT1_LATENCY_INDEX = 6;
-	private static final int MT1_TAG_COUNT_INDEX = 7;
-	private static final int MT1_HEADER_SIZE = 11;
-	private static final int FIDUCIAL_SIZE = 7;
+	private static final double POSE_HISTORY_BUFFER_SECONDS = 2.0;
 
 	private final String name;
 	private final String logPath;
 	private final CameraType cameraType;
 	private final Supplier<Pose3d> cameraPoseSupplier;
-	private final Pose3d initialCameraPose;
-	private double firstMeasuredSeconds = Double.POSITIVE_INFINITY;
-	private Pose3d robotRelativeCameraPose;
 	private final TimeInterpolatableBuffer<Pose3d> poseHistory;
-	private final MovingMT1InputsAutoLogged movingInputs;
-	private MovingMT1InputsAutoLogged pendingMT1;
-	private long sampleMicros = -1;
-	private long lastDisconnectMicros;
-	private long lastPublishMicros;
-	private double captureCutoffSeconds;
+	private final MovingMT1InputsAutoLogged movingMT1Inputs;
+
+	private Pose3d robotRelativeCameraPose;
+	private PoseEstimate mt1RawData;
+	private double lastMovingMT1TimestampSeconds = Double.NEGATIVE_INFINITY;
 
 	private final ArrayList<DetectedObjectObservation> neuralDetections;
 	private final ArrayList<DetectedObjectObservation> colorDetections;
@@ -80,30 +72,16 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 	/**
 	 * Set all six camera pose values to zero in the Limelight web UI. A zero NetworkTables override falls back to those values.
 	 *
-	 * Supply the calibrated starting pose in WPILib coordinates (forward, left, up). The mechanism must stay there until the supplier returns
-	 * its first measured pose in the same coordinates. Return null while waiting for feedback.
+	 * Supply the measured robot-to-camera pose in WPILib coordinates (forward, left, up), or null while feedback is unavailable.
 	 */
-	public Limelight(
-		String name,
-		String logPathPrefix,
-		Pose3d initialCameraPose,
-		Supplier<Pose3d> cameraPoseSupplier,
-		LimelightPipeline pipeline
-	) {
-		this(
-			name,
-			logPathPrefix,
-			initialCameraPose,
-			Objects.requireNonNull(cameraPoseSupplier, "cameraPoseSupplier"),
-			CameraType.MOVING,
-			pipeline
-		);
+	public Limelight(String name, String logPathPrefix, Supplier<Pose3d> cameraPoseSupplier, LimelightPipeline pipeline) {
+		this(name, logPathPrefix, Pose3d.kZero, Objects.requireNonNull(cameraPoseSupplier, "cameraPoseSupplier"), CameraType.MOVING, pipeline);
 	}
 
 	private Limelight(
 		String name,
 		String logPathPrefix,
-		Pose3d initialCameraPose,
+		Pose3d robotRelativeCameraPose,
 		Supplier<Pose3d> cameraPoseSupplier,
 		CameraType cameraType,
 		LimelightPipeline pipeline
@@ -113,19 +91,16 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 
 		this.cameraType = cameraType;
 		this.cameraPoseSupplier = cameraPoseSupplier;
-		this.initialCameraPose = Objects.requireNonNull(initialCameraPose, "initialCameraPose");
-		if (cameraType == CameraType.MOVING && !isFinite(initialCameraPose)) {
-			throw new IllegalArgumentException("Moving camera calibration must be finite");
-		}
-		this.robotRelativeCameraPose = initialCameraPose;
+		this.robotRelativeCameraPose = robotRelativeCameraPose;
 		// With identity calibration MT1 reports the field pose of the lens. Only the robot applies the moving offset.
 		setRobotRelativeCameraPose(cameraType == CameraType.STILL ? robotRelativeCameraPose : Pose3d.kZero);
-		this.poseHistory = cameraType == CameraType.MOVING ? TimeInterpolatableBuffer.createBuffer(2.0) : null;
-		this.movingInputs = cameraType == CameraType.MOVING ? new MovingMT1InputsAutoLogged() : null;
+		this.poseHistory = cameraType == CameraType.MOVING ? TimeInterpolatableBuffer.createBuffer(POSE_HISTORY_BUFFER_SECONDS) : null;
+		this.movingMT1Inputs = cameraType == CameraType.MOVING ? new MovingMT1InputsAutoLogged() : null;
 
 		this.neuralDetections = new ArrayList<>();
 		this.colorDetections = new ArrayList<>();
 
+		this.mt1RawData = new PoseEstimate();
 		this.mt1PoseObservation = new RobotPoseObservation();
 		this.mt2PoseObservation = new RobotPoseObservation();
 
@@ -134,7 +109,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		this.neuralDetectionFilter = rawDetection -> true;
 		this.colorDetectionFilter = rawTarget -> true;
 		this.mt1PoseFilter = Filter.nonFilteringFilter();
-		this.mt2PoseFilter = supportsMT2() ? Filter.nonFilteringFilter() : Filter.alwaysFilteringFilter();
+		this.mt2PoseFilter = Filter.nonFilteringFilter();
 
 		this.calculateMT1StdDevs = () -> LimelightStdDevCalculations.DEFAULT_STD_DEVS;
 		this.calculateMT2StdDevs = () -> LimelightStdDevCalculations.DEFAULT_STD_DEVS;
@@ -207,13 +182,12 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 	public void updateMT1() {
 		if (pipeline.isUsingMT()) {
 			if (cameraType == CameraType.MOVING) {
-				if (!updateMovingMT1Inputs()) {
-					return;
-				}
+				updateMovingMT1();
 			} else {
 				inputs.mt1Inputs().mtRawData = LimelightHelpers.getBotPoseEstimate_wpiBlue(name);
 				inputs.mt1Inputs().primaryTagPoseInCameraSpace = LimelightHelpers.getTargetPose3d_CameraSpace(name);
 				Logger.processInputs(logPath + "/mt1Inputs", inputs.mt1Inputs());
+				mt1RawData = inputs.mt1Inputs().mtRawData;
 			}
 
 			mt1PoseObservation = new RobotPoseObservation(
@@ -222,78 +196,58 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 				calculateMT1StdDevs.get(),
 				name
 			);
-			if (cameraType == CameraType.MOVING || doesObservationExist(mt1PoseObservation)) {
+			if (doesObservationExist(mt1PoseObservation)) {
 				Logger.recordOutput(logPath + "/mt1/poseObservation", mt1PoseObservation);
 			}
 		}
 	}
 
-	private boolean updateMovingMT1Inputs() {
-		if (sampleMicros != Logger.getTimestamp()) {
-			updateHardwareInputs();
-		}
-		mt1PoseObservation = null;
+	private void updateMovingMT1() {
 		if (!Logger.hasReplaySource()) {
-			var botPose = LimelightHelpers.getLimelightDoubleArrayEntry(name, "botpose_wpiblue").getAtomic();
-			movingInputs.botPose = botPose.value;
-			movingInputs.publishTimestampMicros = botPose.timestamp;
-			movingInputs.primaryTagPoseInCameraSpace = LimelightHelpers.getTargetPose3d_CameraSpace(name);
-			var cameraPose = LimelightHelpers.getLimelightDoubleArrayEntry(name, "camerapose_robotspace").getAtomic();
-			movingInputs.cameraPoseRobotSpace = cameraPose.value;
-			movingInputs.cameraPoseTimestampMicros = cameraPose.timestamp;
+			readMovingMT1Inputs();
 		}
-		Logger.processInputs(logPath + "/mt1Inputs", movingInputs);
-		if (!inputs.hardwareInputs().connected || !hasZeroCameraPose()) {
-			pendingMT1 = null;
-			captureCutoffSeconds = Double.NEGATIVE_INFINITY;
-			return false;
-		}
-		// Only the first zero readback after a reset or calibration change sets the cutoff for delayed frames.
-		if (captureCutoffSeconds == Double.NEGATIVE_INFINITY) {
-			captureCutoffSeconds = Conversions.microSecondsToSeconds(movingInputs.cameraPoseTimestampMicros);
+		Logger.processInputs(logPath + "/mt1Inputs", movingMT1Inputs);
+
+		PoseEstimate rawEstimate = movingMT1Inputs.mtRawData;
+		if (!inputs.hardwareInputs().connected || !movingMT1Inputs.isZeroCameraPoseConfirmed) {
+			poseHistory.clear();
+			mt1RawData = withPose(rawEstimate, Pose2d.kZero);
+			return;
 		}
 
-		double now = Conversions.microSecondsToSeconds(sampleMicros);
-		double[] data = movingInputs.botPose;
-		double capture = getMovingMT1TimestampSeconds(movingInputs);
-		Pose3d lensPose = LimelightHelpers.toPose3D(data);
-		boolean pendingReady = pendingMT1 != null && getMovingMT1TimestampSeconds(pendingMT1) <= now;
-		boolean fresh = movingInputs.publishTimestampMicros > lastPublishMicros
-			&& data.length >= MT1_HEADER_SIZE
-			&& (int) data[MT1_TAG_COUNT_INDEX] > 0
-			&& data[MT1_LATENCY_INDEX] >= 0
-			&& Double.isFinite(capture)
-			&& capture > captureCutoffSeconds
-			&& isFinite(lensPose);
-		if (fresh) {
-			lastPublishMicros = movingInputs.publishTimestampMicros;
-			captureCutoffSeconds = capture;
+		Optional<Pose2d> compensatedRobotPose = Optional.empty();
+		if (rawEstimate.tagCount() > 0 && rawEstimate.latency() >= 0 && rawEstimate.timestampSeconds() > lastMovingMT1TimestampSeconds) {
+			compensatedRobotPose = getRobotRelativeCameraPoseAt(rawEstimate.timestampSeconds())
+				.map(mountPose -> movingMT1Inputs.lensPose.transformBy(new Transform3d(mountPose, Pose3d.kZero)).toPose2d());
+			if (compensatedRobotPose.isPresent()) {
+				lastMovingMT1TimestampSeconds = rawEstimate.timestampSeconds();
+			}
 		}
 
-		var selected = movingInputs;
-		// Prefer the newest usable capture. Only defer frames newer than the latest mount sample.
-		if (fresh && capture <= now) {
-			pendingMT1 = null;
-		} else if (pendingReady) {
-			selected = pendingMT1;
-			pendingMT1 = fresh ? movingInputs.clone() : null;
-			capture = getMovingMT1TimestampSeconds(selected);
-			lensPose = LimelightHelpers.toPose3D(selected.botPose);
-		} else if (fresh) {
-			pendingMT1 = movingInputs.clone();
-			return false;
-		}
-		var robotPose = pendingReady || fresh ? compensateMovingMT1Pose(lensPose, capture) : Optional.<Pose2d>empty();
-		inputs.mt1Inputs().mtRawData = getMovingMT1Estimate(selected.botPose, capture, robotPose.orElse(Pose2d.kZero));
-		inputs.mt1Inputs().primaryTagPoseInCameraSpace = selected.primaryTagPoseInCameraSpace;
-		return robotPose.isPresent();
+		mt1RawData = withPose(rawEstimate, compensatedRobotPose.orElse(Pose2d.kZero));
 	}
 
-	private boolean hasZeroCameraPose() {
-		if (movingInputs.cameraPoseTimestampMicros <= lastDisconnectMicros || movingInputs.cameraPoseRobotSpace.length != 6) {
+	private void readMovingMT1Inputs() {
+		var botPoseEntry = LimelightHelpers.getLimelightDoubleArrayEntry(name, "botpose_wpiblue");
+		long timestampBefore = botPoseEntry.getAtomic().timestamp;
+		PoseEstimate estimate = LimelightHelpers.getBotPoseEstimate_wpiBlue(name);
+		var atomicPose = botPoseEntry.getAtomic();
+		if (atomicPose.timestamp != timestampBefore) {
+			estimate = LimelightHelpers.getBotPoseEstimate_wpiBlue(name);
+			atomicPose = botPoseEntry.getAtomic();
+		}
+		movingMT1Inputs.mtRawData = estimate;
+		movingMT1Inputs.lensPose = LimelightHelpers.toPose3D(atomicPose.value);
+		movingMT1Inputs.primaryTagPoseInCameraSpace = LimelightHelpers.getTargetPose3d_CameraSpace(name);
+		movingMT1Inputs.isZeroCameraPoseConfirmed = hasZeroOnDeviceCameraPose();
+	}
+
+	private boolean hasZeroOnDeviceCameraPose() {
+		double[] cameraPose = LimelightHelpers.getLimelightNTDoubleArray(name, "camerapose_robotspace");
+		if (cameraPose.length != 6) {
 			return false;
 		}
-		for (double component : movingInputs.cameraPoseRobotSpace) {
+		for (double component : cameraPose) {
 			if (component != 0.0) {
 				return false;
 			}
@@ -301,56 +255,22 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		return true;
 	}
 
-	private Optional<Pose2d> compensateMovingMT1Pose(Pose3d lensPose, double capture) {
-		return getRobotRelativeCameraPoseAt(capture).map(mount -> lensPose.transformBy(new Transform3d(mount, Pose3d.kZero)))
-			.filter(Limelight::isFinite)
-			.map(Pose3d::toPose2d);
-	}
-
-	private static double getMovingMT1TimestampSeconds(MovingMT1InputsAutoLogged inputs) {
-		if (inputs.botPose.length < MT1_HEADER_SIZE) {
-			return 0;
-		}
-		return Conversions.microSecondsToSeconds(inputs.publishTimestampMicros - inputs.botPose[MT1_LATENCY_INDEX] * 1000.0);
-	}
-
-	// Use the selected botpose_wpiblue data. Reading the Limelight again could return a newer capture.
-	private static PoseEstimate getMovingMT1Estimate(double[] data, double capture, Pose2d robotPose) {
-		if (data.length < MT1_HEADER_SIZE) {
-			return new PoseEstimate();
-		}
-		int tagCount = (int) data[MT1_TAG_COUNT_INDEX];
-		RawFiducial[] tags = getMovingMT1Fiducials(data, tagCount);
-		return new PoseEstimate(robotPose, capture, data[MT1_LATENCY_INDEX], tagCount, data[8], data[9], data[10], tags, false);
-	}
-
-	private static RawFiducial[] getMovingMT1Fiducials(double[] data, int count) {
-		if (count <= 0 || data.length != MT1_HEADER_SIZE + (long) count * FIDUCIAL_SIZE) {
-			return new RawFiducial[0];
-		}
-		RawFiducial[] tags = new RawFiducial[count];
-		for (int i = 0; i < count; i++) {
-			int offset = MT1_HEADER_SIZE + i * FIDUCIAL_SIZE;
-			tags[i] = new RawFiducial(
-				(int) data[offset],
-				data[offset + 1],
-				data[offset + 2],
-				data[offset + 3],
-				data[offset + 4],
-				data[offset + 5],
-				data[offset + 6]
-			);
-		}
-		return tags;
-	}
-
-	// Moving mounts are MT1-only, including while using the initial calibration.
-	private boolean supportsMT2() {
-		return cameraType == CameraType.STILL;
+	private static PoseEstimate withPose(PoseEstimate estimate, Pose2d pose) {
+		return new PoseEstimate(
+			pose,
+			estimate.timestampSeconds(),
+			estimate.latency(),
+			estimate.tagCount(),
+			estimate.tagSpan(),
+			estimate.avgTagDist(),
+			estimate.avgTagArea(),
+			estimate.rawFiducials(),
+			estimate.isMegaTag2()
+		);
 	}
 
 	public void updateMT2() {
-		if (supportsMT2() && pipeline.isUsingMT()) {
+		if (cameraType == CameraType.STILL && pipeline.isUsingMT()) {
 			inputs.mt2Inputs().mtRawData = LimelightHelpers.getBotPoseEstimate_wpiBlue_MegaTag2(name);
 			inputs.mt2Inputs().primaryTagPoseInCameraSpace = LimelightHelpers.getTargetPose3d_CameraSpace(name);
 			Logger.processInputs(logPath + "/mt2Inputs", inputs.mt2Inputs());
@@ -375,52 +295,28 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 		if (cameraType == CameraType.STILL) {
 			return;
 		}
-		long cycle = Logger.getTimestamp();
-		if (inputs.hardwareInputs().connected && !wasConnected) {
+		if (!inputs.hardwareInputs().connected) {
+			resetMovingMT1();
+			return;
+		}
+		if (!wasConnected) {
 			setRobotRelativeCameraPose(Pose3d.kZero);
 			resetMovingMT1();
-		} else if (!inputs.hardwareInputs().connected && wasConnected) {
-			lastDisconnectMicros = cycle;
 		}
-		if (sampleMicros == cycle) {
+		Pose3d sample = cameraPoseSupplier.get();
+		if (sample == null) {
+			resetMovingMT1();
 			return;
-		}
-		sampleMicros = cycle;
-		mt1PoseObservation = null;
-		double sampleSeconds = Conversions.microSecondsToSeconds(cycle);
-		Pose3d measured = cameraPoseSupplier.get();
-		boolean starting = firstMeasuredSeconds == Double.POSITIVE_INFINITY;
-		Pose3d sample = starting && measured == null ? initialCameraPose : measured;
-		if (sample == null || !isFinite(sample)) {
-			// Never interpolate across missing mechanism feedback.
-			poseHistory.clear();
-			return;
-		}
-		if (starting && measured != null) {
-			firstMeasuredSeconds = sampleSeconds;
 		}
 		robotRelativeCameraPose = sample;
-		poseHistory.addSample(sampleSeconds, sample);
+		poseHistory.addSample(Conversions.microSecondsToSeconds(Logger.getTimestamp()), sample);
 		Logger.recordOutput(logPath + "/robotRelativeCameraPose", sample);
 	}
 
 	private void resetMovingMT1() {
 		poseHistory.clear();
-		pendingMT1 = null;
-		mt1PoseObservation = null;
-		lastPublishMicros = Logger.getTimestamp();
-		captureCutoffSeconds = Double.NEGATIVE_INFINITY;
-	}
-
-	private static boolean isFinite(Pose3d pose) {
-		var q = pose.getRotation().getQuaternion();
-		return Double.isFinite(pose.getX())
-			&& Double.isFinite(pose.getY())
-			&& Double.isFinite(pose.getZ())
-			&& Double.isFinite(q.getW())
-			&& Double.isFinite(q.getX())
-			&& Double.isFinite(q.getY())
-			&& Double.isFinite(q.getZ());
+		mt1RawData = new PoseEstimate();
+		mt1PoseObservation = new RobotPoseObservation();
 	}
 
 	public CameraType getCameraType() {
@@ -429,19 +325,12 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 
 	/** WPILib clamps samples outside the buffer. Reject them instead of substituting the wrong camera position. */
 	Optional<Pose3d> getRobotRelativeCameraPoseAt(double timestampSeconds) {
-		if (!Double.isFinite(timestampSeconds)) {
-			return Optional.empty();
-		}
 		if (cameraType == CameraType.STILL) {
 			return Optional.of(robotRelativeCameraPose);
 		}
 		var samples = poseHistory.getInternalBuffer();
-		if (samples.isEmpty() || timestampSeconds < samples.firstKey() || timestampSeconds > samples.lastKey()) {
+		if (samples.isEmpty() || !(timestampSeconds >= samples.firstKey() && timestampSeconds <= samples.lastKey())) {
 			return Optional.empty();
-		}
-		// A delayed frame captured before feedback began must not interpolate toward the first measurement.
-		if (timestampSeconds < firstMeasuredSeconds) {
-			return Optional.of(initialCameraPose);
 		}
 		return poseHistory.getSample(timestampSeconds);
 	}
@@ -466,11 +355,6 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 
 	@Override
 	public Optional<RobotPoseObservation> getIndependentRobotPose() {
-		if (cameraType == CameraType.MOVING) {
-			var filtered = Optional.ofNullable(mt1PoseObservation).filter(observation -> mt1PoseFilter.passesFilter());
-			Logger.recordOutput(logPath + "/mt1/passesFilter", filtered.isPresent());
-			return filtered;
-		}
 		Logger.recordOutput(logPath + "/mt1/passesFilter", mt1PoseFilter.passesFilter());
 		if (pipeline.isUsingMT() && doesObservationExist(mt1PoseObservation) && mt1PoseFilter.passesFilter()) {
 			return Optional.of(mt1PoseObservation);
@@ -480,7 +364,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 
 	@Override
 	public Optional<RobotPoseObservation> getOrientationRequiringRobotPose() {
-		if (!supportsMT2()) {
+		if (cameraType == CameraType.MOVING) {
 			return Optional.empty();
 		}
 		Logger.recordOutput(logPath + "/mt2/passesFilter", mt2PoseFilter.passesFilter());
@@ -522,7 +406,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 
 	@Override
 	public void setRobotOrientation(Rotation3d robotOrientation) {
-		if (!supportsMT2()) {
+		if (cameraType == CameraType.MOVING) {
 			return;
 		}
 		LimelightHelpers.SetRobotOrientation(
@@ -557,9 +441,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 	}
 
 	public void setMT2PoseFilter(Filter mt2RobotPoseFilter) {
-		if (supportsMT2()) {
-			this.mt2PoseFilter = mt2RobotPoseFilter;
-		}
+		this.mt2PoseFilter = mt2RobotPoseFilter;
 	}
 
 	public void setMT1StdDevsCalculation(Supplier<StandardDeviations2D> calculateMT1StdDevs) {
@@ -567,9 +449,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 	}
 
 	public void setMT2StdDevsCalculation(Supplier<StandardDeviations2D> calculateMT2StdDevs) {
-		if (supportsMT2()) {
-			this.calculateMT2StdDevs = calculateMT2StdDevs;
-		}
+		this.calculateMT2StdDevs = calculateMT2StdDevs;
 	}
 
 	protected LimelightTarget2dValues getTarget2dValues() {
@@ -590,7 +470,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 	}
 
 	protected Pose3d getMT1PrimaryTagPoseInCameraSpace() {
-		return inputs.mt1Inputs().primaryTagPoseInCameraSpace;
+		return cameraType == CameraType.MOVING ? movingMT1Inputs.primaryTagPoseInCameraSpace : inputs.mt1Inputs().primaryTagPoseInCameraSpace;
 	}
 
 	protected Pose3d getMT2PrimaryTagPoseInCameraSpace() {
@@ -598,7 +478,7 @@ public class Limelight implements ObjectDetector, IndependentRobotPoseSupplier, 
 	}
 
 	protected LimelightHelpers.PoseEstimate getMT1RawData() {
-		return inputs.mt1Inputs().mtRawData;
+		return mt1RawData;
 	}
 
 	protected LimelightHelpers.PoseEstimate getMT2RawData() {
