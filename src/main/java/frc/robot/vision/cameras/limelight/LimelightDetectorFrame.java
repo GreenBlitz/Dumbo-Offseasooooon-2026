@@ -30,7 +30,13 @@ record LimelightDetectorFrame(
 ) {
 
 	// Each rawdetections row contains class ID, txnc, tync, area and four (x, y) corners.
-	private static final int RAW_DETECTION_STRIDE = 12;
+	private static final int VALUES_PER_DETECTION = 12;
+	private static final int CLASS_ID = 0;
+	private static final int YAW = 1;
+	private static final int PITCH = 2;
+	private static final int AREA = 3;
+	private static final int FIRST_CORNER = 4;
+
 	private static final double PRIMARY_MATCH_TOLERANCE = 1e-3;
 
 	LimelightDetectorFrame(InputStatus status, TopicSnapshot snapshot) {
@@ -51,7 +57,7 @@ record LimelightDetectorFrame(
 		// Check the summary before fromArray defaults missing fields or casts integer values.
 		if (
 			t2d.length != LimelightTarget2dValues.AMOUNT_OF_TARGET2D_VALUES
-				|| raw.length % RAW_DETECTION_STRIDE != 0
+				|| raw.length % VALUES_PER_DETECTION != 0
 				|| (t2d[0] != 0 && t2d[0] != 1)
 				|| !isExactNonNegativeInt(t2d[1])
 				|| t2d[0] == 1 && !isExactNonNegativeInt(t2d[10])
@@ -73,7 +79,7 @@ record LimelightDetectorFrame(
 			return new LimelightDetectorFrame(InputStatus.MALFORMED, snapshot);
 		}
 
-		int count = raw.length / RAW_DETECTION_STRIDE;
+		int count = raw.length / VALUES_PER_DETECTION;
 		if (count > profile.maxDetections() || limits != null && count > limits.maximumDetections()) {
 			return new LimelightDetectorFrame(InputStatus.OVERFLOW, snapshot);
 		}
@@ -82,11 +88,11 @@ record LimelightDetectorFrame(
 		var normalized = new ArrayList<RawObjectDetection>(count);
 		var malformed = new ArrayList<Integer>();
 		for (int i = 0; i < count; i++) {
-			int base = i * RAW_DETECTION_STRIDE;
+			int offset = i * VALUES_PER_DETECTION;
 			try {
-				require(isExactNonNegativeInt(raw[base]));
-				foundPrimary = foundPrimary || matchesPrimaryTarget(target, raw, base);
-				normalized.add(normalize(raw, base, profile));
+				require(isExactNonNegativeInt(raw[offset + CLASS_ID]));
+				foundPrimary = foundPrimary || matchesPrimaryTarget(target, raw, offset);
+				normalized.add(normalize(raw, offset, profile));
 			} catch (IllegalArgumentException exception) {
 				malformed.add(i);
 			}
@@ -113,26 +119,34 @@ record LimelightDetectorFrame(
 		);
 	}
 
-	private static boolean matchesPrimaryTarget(LimelightTarget2dValues target, double[] raw, int base) {
-		return raw[base] == target.targetDetectorClassIndex()
-			&& Math.abs(raw[base + 1] - target.targetXNoCrosshair().getDegrees()) <= PRIMARY_MATCH_TOLERANCE
-			&& Math.abs(raw[base + 2] - target.targetYNoCrosshair().getDegrees()) <= PRIMARY_MATCH_TOLERANCE
-			&& Math.abs(raw[base + 3] - target.targetAreaPercentage()) <= PRIMARY_MATCH_TOLERANCE;
+	private static boolean matchesPrimaryTarget(LimelightTarget2dValues target, double[] raw, int offset) {
+		return raw[offset + CLASS_ID] == target.targetDetectorClassIndex()
+			&& ToleranceMath.isNear(target.targetXNoCrosshair().getDegrees(), raw[offset + YAW], PRIMARY_MATCH_TOLERANCE)
+			&& ToleranceMath.isNear(target.targetYNoCrosshair().getDegrees(), raw[offset + PITCH], PRIMARY_MATCH_TOLERANCE)
+			&& ToleranceMath.isNear(target.targetAreaPercentage(), raw[offset + AREA], PRIMARY_MATCH_TOLERANCE);
 	}
 
-	private static RawObjectDetection normalize(double[] raw, int base, Profile profile) {
-		double yawDegrees = raw[base + 1];
-		double pitchDegrees = raw[base + 2];
+	private static RawObjectDetection normalize(double[] raw, int offset, Profile profile) {
+		double yawDegrees = raw[offset + YAW];
+		double pitchDegrees = raw[offset + PITCH];
+		double area = raw[offset + AREA];
+
+		if (profile.area() == AreaUnit.FRACTION) {
+			area *= 100;
+		}
+		if (profile.verticalAngle() == VerticalAngle.POSITIVE_DOWN) {
+			pitchDegrees = -pitchDegrees;
+		}
+
 		require(Math.abs(yawDegrees) < 90 && Math.abs(pitchDegrees) < 90);
-		double area = raw[base + 3] * (profile.area() == AreaUnit.FRACTION ? 100 : 1);
 		require(ToleranceMath.isInRange(area, 0, 100));
 		return new RawObjectDetection(
-			(int) raw[base],
+			(int) raw[offset + CLASS_ID],
 			OptionalDouble.empty(),
 			toRobotRadians(-yawDegrees),
-			toRobotRadians(profile.verticalAngle() == VerticalAngle.POSITIVE_DOWN ? -pitchDegrees : pitchDegrees),
+			toRobotRadians(pitchDegrees),
 			area,
-			boundingBox(raw, base, profile),
+			boundingBox(raw, offset, profile),
 			Optional.empty()
 		);
 	}
@@ -141,14 +155,16 @@ record LimelightDetectorFrame(
 		return degrees == 0 ? 0 : Math.toRadians(degrees);
 	}
 
-	private static Optional<BoundingBox> boundingBox(double[] raw, int base, Profile profile) {
+	private static Optional<BoundingBox> boundingBox(double[] raw, int offset, Profile profile) {
 		boolean allZero = true;
 		double left = profile.imageWidthPixels();
 		double top = profile.imageHeightPixels();
 		double right = 0;
 		double bottom = 0;
 		CornerOrigin origin = profile.corners();
-		for (int i = base + 4; i < base + RAW_DETECTION_STRIDE; i += 2) {
+		int firstCorner = offset + FIRST_CORNER;
+		int end = offset + VALUES_PER_DETECTION;
+		for (int i = firstCorner; i < end; i += 2) {
 			double x = raw[i];
 			double y = raw[i + 1];
 			require(Double.isFinite(x) && Double.isFinite(y));
