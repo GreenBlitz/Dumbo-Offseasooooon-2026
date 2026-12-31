@@ -7,9 +7,11 @@ import frc.robot.Robot;
 import frc.robot.hardware.interfaces.*;
 import frc.robot.hardware.phoenix6.request.Phoenix6Request;
 import frc.robot.subsystems.GBSubsystem;
+import frc.robot.subsystems.constants.arm.ArmConstants;
 import frc.utils.angle2d.Angle2d;
 import frc.utils.battery.BatteryUtil;
 import frc.utils.calibration.sysid.SysIdCalibrator;
+import frc.utils.time.TimeUtil;
 import org.littletonrobotics.junction.Logger;
 
 public class Arm extends GBSubsystem {
@@ -141,14 +143,22 @@ public class Arm extends GBSubsystem {
 	public double getKgVoltage() {
 		return Robot.ROBOT_TYPE.isReal() ? kG * getPosition().getCos() : 0;
 	}
+	public double getKsVoltage() {
+		return getPosition().getDegrees() < 90 ? ArmConstants.REAL_SLOT.kS : -ArmConstants.REAL_SLOT.kS;
+	}
 
 	public void applyCalibrationBindings(SmartJoystick joystick, double maxCalibrationPower) {
 		// Calibrate kG using phoenix tuner by setting the voltage
 
 		// Check limits
 		joystick.R1.whileTrue(
-			commandsBuilder.setPower(() -> joystick.LEFT_Y.getValue() * maxCalibrationPower + (getKgVoltage() / BatteryUtil.getCurrentVoltage()))
+			commandsBuilder.setVoltage(() -> joystick.LEFT_Y.getValue() * maxCalibrationPower*BatteryUtil.getCurrentVoltage() + (getKgVoltage() + getKsVoltage()))
 		);
+
+		joystick.L1.whileTrue(
+				commandsBuilder.setVoltage(() -> (getKgVoltage() + getKsVoltage()))
+		);
+
 
 		// Calibrate feed forward using sys id:
 		sysIdCalibrator.setAllButtonsForCalibration(joystick);

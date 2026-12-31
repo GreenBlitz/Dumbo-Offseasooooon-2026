@@ -27,10 +27,10 @@ class CANCoderEncoderBuilder {
 
 	static double getCANCoderOffset(int id) {
 		return switch (id) {
-			case 0 -> -0.285400390625;
-			case 1 -> 0.072021484375;
-			case 2 -> -0.2646484375;
-			case 3 -> -0.259033203125;
+			case 0 -> -0.492919921875;
+			case 1 -> -0.173583984375;
+			case 2 -> -0.092041015625;
+			case 3 -> -0.229248046875;
 			default -> 0;
 		};
 	}

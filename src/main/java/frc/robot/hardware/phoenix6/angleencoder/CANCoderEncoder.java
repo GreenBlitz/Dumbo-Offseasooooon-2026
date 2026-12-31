@@ -1,9 +1,12 @@
 package frc.robot.hardware.phoenix6.angleencoder;
 
+import com.ctre.phoenix6.configs.CANcoderConfiguration;
 import com.ctre.phoenix6.hardware.CANcoder;
+import frc.robot.hardware.phoenix6.Phoenix6Util;
 import frc.robot.hardware.phoenix6.signal.Phoenix6AngleSignal;
 import frc.robot.hardware.phoenix6.signal.Phoenix6SignalBuilder;
 import frc.utils.AngleUnit;
+import frc.utils.alerts.Alert;
 import frc.utils.angle2d.Angle2d;
 import frc.robot.hardware.interfaces.IAngleEncoder;
 import frc.robot.hardware.phoenix6.BusChain;
@@ -40,6 +43,12 @@ public class CANCoderEncoder extends Phoenix6Device implements IAngleEncoder {
 	@Override
 	public CANcoder getDevice() {
 		return encoder;
+	}
+
+	public void applyConfig(CANcoderConfiguration configuration, int APPLY_CONFIG_RETRIES){
+		if (!Phoenix6Util.checkStatusCodeWithRetry(() -> encoder.getConfigurator().apply(configuration), APPLY_CONFIG_RETRIES).isOK()) {
+			new Alert(Alert.AlertType.ERROR, getLogPath() + "ConfigurationFailAt", true).report();
+		}
 	}
 
 	@Override

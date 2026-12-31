@@ -48,8 +48,8 @@ public class Robot {
 	private final Swerve swerve;
 	private final Arm pivot;
 	private final DynamicMotionMagicArm arm;
-	private final Roller pivotRollers;
-	private final Roller endEffector;
+//	private final Roller pivotRollers;
+//	private final Roller endEffector;
 
 	private final CANCoderEncoder armCanCoder;
 
@@ -72,13 +72,14 @@ public class Robot {
 		pivot.setPosition(PivotConstants.MINIMUM_POSITION);
 		BrakeStateManager.add(() -> pivot.setBrake(true), () -> pivot.setBrake(false));
 
-		this.pivotRollers = PivotRollersConstants.createPivotRollers();
-		BrakeStateManager.add(() -> pivotRollers.setBrake(true), () -> pivotRollers.setBrake(false));
+//		this.pivotRollers = PivotRollersConstants.createPivotRollers();
+//		BrakeStateManager.add(() -> pivotRollers.setBrake(true), () -> pivotRollers.setBrake(false));
 
-		this.endEffector = EndEffectorConstants.createEndEffector();
-		BrakeStateManager.add(() -> endEffector.setBrake(true), () -> endEffector.setBrake(false));
+//		this.endEffector = EndEffectorConstants.createEndEffector();
+//		BrakeStateManager.add(() -> endEffector.setBrake(true), () -> endEffector.setBrake(false));
 
 		this.armCanCoder = ArmConstants.createArmCanCoder();
+		armCanCoder.update();
 		this.arm = ArmConstants.createArm(armCanCoder);
 		arm.setPosition(armCanCoder.getPosition());
 		BrakeStateManager.add(() -> arm.setBrake(true), () -> arm.setBrake(false));
@@ -122,13 +123,15 @@ public class Robot {
 		swerve.setHeadingSupplier(() -> Angle2d.fromRotation2d(poseEstimator.getEstimatedPose().getRotation()));
 
 		configureBrakeStateChooser();
+		updateSubsystems();
 	}
 
 	public void updateSubsystems() {
 		swerve.update();
 		pivot.update();
-		pivotRollers.update();
-		endEffector.update();
+//		pivotRollers.update();
+//		endEffector.update();
+		armCanCoder.update();
 		arm.update();
 	}
 
@@ -136,7 +139,6 @@ public class Robot {
 		BusChain.refreshAll();
 
 		imu.updateIMU();
-		armCanCoder.update();
 		updateSubsystems();
 		poseEstimator.updateOdometry(swerve.getAllOdometryData());
 
@@ -163,13 +165,13 @@ public class Robot {
 		return pivot;
 	}
 
-	public Roller getPivotRollers() {
-		return pivotRollers;
-	}
-
-	public Roller getEndEffector() {
-		return endEffector;
-	}
+//	public Roller getPivotRollers() {
+//		return pivotRollers;
+//	}
+//
+//	public Roller getEndEffector() {
+//		return endEffector;
+//	}
 
 	public DynamicMotionMagicArm getArm() {
 		return arm;

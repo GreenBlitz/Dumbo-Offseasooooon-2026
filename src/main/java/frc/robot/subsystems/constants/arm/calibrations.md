@@ -2,13 +2,13 @@ Arm
 -----------------------
 
 #### Motor
-- [ ] Motor id
+- [x] Motor id
 - [x] Motor bus chain
 - [x] Signal frequency
 
 #### Motor Config
-- [ ] Is inverted
-- [ ] Sensor to mechanism ratio
+- [x] Is inverted
+- [x] Sensor to mechanism ratio
 - [ ] Current limit
 
 #### Positional constants
@@ -16,7 +16,7 @@ Arm
 - [ ] Min position
 - [ ] Forward limit
 - [ ] Backwards limit
-- [ ] Length
+- [x] Length
 
 #### FeedForward
 - [ ] kP
@@ -26,7 +26,7 @@ Arm
 - [ ] kG
 - [ ] kA
 - [ ] kV
-- [ ] Arbitrary feedforward
+- [x] Arbitrary feedforward
 
 #### Motion Magic
 - [ ] Max velocity angles per second

@@ -61,6 +61,7 @@ public class JoysticksBindings {
 	private static void fourthJoystickButtons(Robot robot) {
 		SmartJoystick usedJoystick = FOURTH_JOYSTICK;
 		// bindings...
+		robot.getArm().applyCalibrationBindings(usedJoystick, 0.3);
 	}
 
 	private static void fifthJoystickButtons(Robot robot) {
