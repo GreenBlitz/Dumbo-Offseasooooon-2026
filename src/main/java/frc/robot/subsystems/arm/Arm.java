@@ -5,6 +5,7 @@ import com.ctre.phoenix6.controls.VoltageOut;
 import frc.joysticks.SmartJoystick;
 import frc.robot.Robot;
 import frc.robot.hardware.interfaces.*;
+import frc.robot.hardware.phoenix6.motors.TalonFXMotor;
 import frc.robot.hardware.phoenix6.request.Phoenix6Request;
 import frc.robot.subsystems.GBSubsystem;
 import frc.robot.subsystems.constants.arm.ArmConstants;
@@ -124,6 +125,10 @@ public class Arm extends GBSubsystem {
 		motor.applyRequest(positionRequest.withSetPoint(targetPosition));
 	}
 
+	public void setTargetPosition(Angle2d targetPosition, double arbitraryFeedForward) {
+		motor.applyRequest(positionRequest.withArbitraryFeedForward(arbitraryFeedForward).withSetPoint(targetPosition));
+	}
+
 	public void setPosition(Angle2d position) {
 		motor.resetPosition(position);
 	}
@@ -134,17 +139,19 @@ public class Arm extends GBSubsystem {
 
 	public void setFeedForward(double arbitraryFeedForward) {
 		positionRequest.withArbitraryFeedForward(arbitraryFeedForward);
+		Logger.recordOutput(getLogPath() + "/arbitraryFeedForward", arbitraryFeedForward);
 	}
 
 	public void stayInPlace() {
 		setTargetPosition(signals.position().getLatestValue());
 	}
 
+	public void stayInPlace(double arbitraryFeedForward) {
+		setTargetPosition(signals.position().getLatestValue(), arbitraryFeedForward);
+	}
+
 	public double getKgVoltage() {
 		return Robot.ROBOT_TYPE.isReal() ? kG * getPosition().getCos() : 0;
-	}
-	public double getKsVoltage() {
-		return getPosition().getDegrees() < 90 ? ArmConstants.REAL_SLOT.kS : -ArmConstants.REAL_SLOT.kS;
 	}
 
 	public void applyCalibrationBindings(SmartJoystick joystick, double maxCalibrationPower) {
@@ -152,11 +159,11 @@ public class Arm extends GBSubsystem {
 
 		// Check limits
 		joystick.R1.whileTrue(
-			commandsBuilder.setVoltage(() -> joystick.LEFT_Y.getValue() * maxCalibrationPower*BatteryUtil.getCurrentVoltage() + (getKgVoltage() + getKsVoltage()))
+			commandsBuilder.setVoltage(() -> joystick.LEFT_Y.getValue() * maxCalibrationPower*BatteryUtil.getCurrentVoltage() + (getKgVoltage()))
 		);
 
 		joystick.L1.whileTrue(
-				commandsBuilder.setVoltage(() -> (getKgVoltage() + getKsVoltage()))
+				commandsBuilder.setVoltage(() -> (getKgVoltage()))
 		);
 
 

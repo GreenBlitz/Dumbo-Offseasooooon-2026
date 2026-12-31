@@ -8,6 +8,7 @@ import edu.wpi.first.wpilibj.smartdashboard.SendableChooser;
 import edu.wpi.first.wpilibj.smartdashboard.SmartDashboard;
 import edu.wpi.first.wpilibj2.command.CommandScheduler;
 import frc.RobotManager;
+import frc.constants.MathConstants;
 import frc.robot.hardware.phoenix6.angleencoder.CANCoderEncoder;
 import frc.robot.imu.IMUWrapper;
 import frc.robot.hardware.phoenix6.BusChain;
@@ -82,6 +83,7 @@ public class Robot {
 		armCanCoder.update();
 		this.arm = ArmConstants.createArm(armCanCoder);
 		arm.setPosition(armCanCoder.getPosition());
+		arm.setDefaultCommand(arm.g);
 		BrakeStateManager.add(() -> arm.setBrake(true), () -> arm.setBrake(false));
 
 		this.poseEstimator = new WPILibPoseEstimatorWrapper(
@@ -133,6 +135,10 @@ public class Robot {
 //		endEffector.update();
 		armCanCoder.update();
 		arm.update();
+	}
+
+	private double getArmArbitraryFeedForward(Angle2d armPosition){
+		return armPosition.getDegrees() < MathConstants.COUNTER_CLOCKWISE_90DEG.getDegrees() ? ArmConstants.ARBITRARY_FEEDFORWARD : -1 * ArmConstants.ARBITRARY_FEEDFORWARD;
 	}
 
 	public void periodic() {

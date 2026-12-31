@@ -22,6 +22,10 @@ public class ArmCommandsBuilder {
 		return arm.asSubsystemCommand(new InitExecuteCommand(arm::stayInPlace, () -> {}), "Stay in place");
 	}
 
+	public Command stayInPlace(Supplier<Double> arbitraryFeedForward) {
+		return arm.asSubsystemCommand(new RunCommand(() -> arm.stayInPlace(arbitraryFeedForward.get())), "Stay in place with arbitrary feed forward");
+	}
+
 	public Command setPower(double power) {
 		return arm.asSubsystemCommand(new RunCommand(() -> arm.setPower(power)), "Set power to: " + power);
 	}
@@ -35,8 +39,17 @@ public class ArmCommandsBuilder {
 			.asSubsystemCommand(new InitExecuteCommand(() -> arm.setTargetPosition(target), () -> {}), "Set target position to: " + target);
 	}
 
+	public Command setTargetPosition(Angle2d target, Supplier<Double> arbitraryFeedForward) {
+		return arm
+				.asSubsystemCommand(new RunCommand(() -> arm.setTargetPosition(target, arbitraryFeedForward.get())), "Set target position to: " + target + " with arbitrary feed forward");
+	}
+
 	public Command setTargetPosition(Supplier<Angle2d> target) {
 		return arm.asSubsystemCommand(new RunCommand(() -> arm.setTargetPosition(target.get())), "Set target with Supplier");
+	}
+
+	public Command setTargetPosition(Supplier<Angle2d> target, Supplier<Double> arbitraryFeedForward) {
+		return arm.asSubsystemCommand(new RunCommand(() -> arm.setTargetPosition(target.get())), "Set target with Supplier with arbitrary feed forward");
 	}
 
 	public Command setVoltage(double voltage) {

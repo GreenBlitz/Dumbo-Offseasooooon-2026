@@ -42,9 +42,22 @@ public class DynamicMotionMagicArm extends Arm {
 		motor.applyRequest(dynamicMotionMagicRequest);
 	}
 
+	public void setTargetPosition(Angle2d target, Angle2d acceleration, Angle2d velocity, double arbitraryFeedForward) {
+		dynamicMotionMagicRequest.withSetPoint(target);
+		dynamicMotionMagicRequest.withMaxAccelerationAPSSquared(acceleration);
+		dynamicMotionMagicRequest.withMaxVelocityAPS(velocity);
+		dynamicMotionMagicRequest.withArbitraryFeedForward(arbitraryFeedForward);
+		motor.applyRequest(dynamicMotionMagicRequest);
+	}
+
 	@Override
 	public void setTargetPosition(Angle2d target) {
 		setTargetPosition(target, defaultDynamicMotionAcceleration, defaultDynamicMotionVelocity);
+	}
+
+	@Override
+	public void setTargetPosition(Angle2d target, double arbitraryFeedForward) {
+		setTargetPosition(target, defaultDynamicMotionAcceleration, defaultDynamicMotionVelocity, arbitraryFeedForward);
 	}
 
 	@Override

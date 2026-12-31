@@ -30,9 +30,20 @@ public class VelocityPositionArm extends Arm {
 		motor.applyRequest(velocityPositionRequest);
 	}
 
+	public void setTargetPositionVelocity(Angle2d targetPosition, Angle2d targetVelocity, Double arbitraryFeedForward) {
+		velocityPositionRequest.withSetPoint(targetPosition);
+		velocityPositionRequest.setVelocity(targetVelocity);
+		motor.applyRequest(velocityPositionRequest.withArbitraryFeedForward(arbitraryFeedForward));
+	}
+
 	@Override
 	public void setTargetPosition(Angle2d targetPosition) {
 		setTargetPositionVelocity(targetPosition, MathConstants.ZERO_DEGREES);
+	}
+
+	@Override
+	public void setTargetPosition(Angle2d targetPosition, double arbitraryFeedForward) {
+		setTargetPositionVelocity(targetPosition, MathConstants.ZERO_DEGREES, arbitraryFeedForward);
 	}
 
 	@Override

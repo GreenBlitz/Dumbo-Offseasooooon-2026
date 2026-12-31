@@ -51,7 +51,7 @@ public class ArmConstants {
 		REAL_SLOT.kP = 0;
 		REAL_SLOT.kI = 0;
 		REAL_SLOT.kD = 0;
-		REAL_SLOT.kS = 0.2;
+		REAL_SLOT.kS = 0;
 		REAL_SLOT.kG = 0.16;
 		REAL_SLOT.kA = 0.59809;
 		REAL_SLOT.kV = 7.8023;
@@ -73,7 +73,7 @@ public class ArmConstants {
 		);
 	}
 
-	public static double ARBITRARY_FEEDFORWARD = 0;
+	public static double ARBITRARY_FEEDFORWARD = 0.2;
 	public static double CURRENT_LIMIT = 40;
 	public static double SIGNAL_FREQUENCY = RobotConstants.DEFAULT_SIGNALS_FREQUENCY_HERTZ;
 	public static final double MOMENT_OF_INERTIA = 0.001;
