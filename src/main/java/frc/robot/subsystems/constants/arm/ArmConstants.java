@@ -48,11 +48,11 @@ public class ArmConstants {
 		FEEDBACK_CONFIG.FeedbackSensorSource = FeedbackSensorSourceValue.FusedCANcoder;
 		FEEDBACK_CONFIG.FeedbackRemoteSensorID = IDs.CANCoderIDs.ARM.id();
 
-		REAL_SLOT.kP = 0;
+		REAL_SLOT.kP = 70;
 		REAL_SLOT.kI = 0;
-		REAL_SLOT.kD = 0;
+		REAL_SLOT.kD = 25;
 		REAL_SLOT.kS = 0;
-		REAL_SLOT.kG = 0.16;
+		REAL_SLOT.kG = 0.25	;
 		REAL_SLOT.kA = 0.59809;
 		REAL_SLOT.kV = 7.8023;
 		REAL_SLOT.GravityType = GravityTypeValue.Arm_Cosine;
@@ -80,11 +80,11 @@ public class ArmConstants {
 
 	public static boolean IS_INVERTED = false;
 
-	public static final Angle2d MAXIMUM_POSITION = Angle2d.fromDegrees(183.492);
-	public static final Angle2d ELEVATOR_CLOSED_MINIMUM_POSITION = Angle2d.fromDegrees(-22.68);
+	public static final Angle2d MAXIMUM_POSITION = Angle2d.fromDegrees(184.21875);
+	public static final Angle2d ELEVATOR_CLOSED_MINIMUM_POSITION = Angle2d.fromDegrees(-18.105469);
 
-	public static final Angle2d FORWARD_SOFTWARE_LIMIT = Angle2d.fromDegrees(183);
-	public static final Angle2d ELEVATOR_CLOSED_REVERSED_SOFTWARE_LIMIT = Angle2d.fromDegrees(-19);
+	public static final Angle2d FORWARD_SOFTWARE_LIMIT = Angle2d.fromDegrees(180);
+	public static final Angle2d ELEVATOR_CLOSED_REVERSED_SOFTWARE_LIMIT = Angle2d.fromDegrees(-15);
 
 	public static final double ARM_LENGTH_METERS = 0.6;
 

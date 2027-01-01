@@ -12,20 +12,20 @@ Arm
 - [ ] Current limit
 
 #### Positional constants
-- [ ] Max position
-- [ ] Min position
-- [ ] Forward limit
-- [ ] Backwards limit
+- [x] Max position
+- [x] Min position
+- [x] Forward limit
+- [x] Backwards limit
 - [x] Length
 
 #### FeedForward
-- [ ] kP
-- [ ] kI
-- [ ] kD
-- [ ] kS
-- [ ] kG
-- [ ] kA
-- [ ] kV
+- [x] kP
+- [x] kI
+- [x] kD
+- [x] kS
+- [x] kG
+- [x] kA
+- [x] kV
 - [x] Arbitrary feedforward
 
 #### Motion Magic
@@ -33,5 +33,5 @@ Arm
 - [ ] Max acceleration angles per second squared
 
 #### CANCoder
-- [ ] senser direction
-- [ ] reset CANCoder to absolute position
+- [x] senser direction
+- [x] reset CANCoder to absolute position

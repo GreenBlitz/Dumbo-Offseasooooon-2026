@@ -71,6 +71,7 @@ public class Robot {
 
 		this.pivot = PivotConstants.createPivot();
 		pivot.setPosition(PivotConstants.MINIMUM_POSITION);
+		pivot.setDefaultCommand(pivot.getCommandsBuilder().stayInPlace());
 		BrakeStateManager.add(() -> pivot.setBrake(true), () -> pivot.setBrake(false));
 
 //		this.pivotRollers = PivotRollersConstants.createPivotRollers();
@@ -83,7 +84,7 @@ public class Robot {
 		armCanCoder.update();
 		this.arm = ArmConstants.createArm(armCanCoder);
 		arm.setPosition(armCanCoder.getPosition());
-		arm.setDefaultCommand(arm.g);
+		arm.setDefaultCommand(arm.getCommandsBuilder().stayInPlace(() -> getArmArbitraryFeedForward(arm.getPosition())));
 		BrakeStateManager.add(() -> arm.setBrake(true), () -> arm.setBrake(false));
 
 		this.poseEstimator = new WPILibPoseEstimatorWrapper(
@@ -138,7 +139,8 @@ public class Robot {
 	}
 
 	private double getArmArbitraryFeedForward(Angle2d armPosition){
-		return armPosition.getDegrees() < MathConstants.COUNTER_CLOCKWISE_90DEG.getDegrees() ? ArmConstants.ARBITRARY_FEEDFORWARD : -1 * ArmConstants.ARBITRARY_FEEDFORWARD;
+//		return armPosition.getDegrees() < MathConstants.COUNTER_CLOCKWISE_90DEG.getDegrees() ? ArmConstants.ARBITRARY_FEEDFORWARD : -1 * ArmConstants.ARBITRARY_FEEDFORWARD;
+		return 0;
 	}
 
 	public void periodic() {
